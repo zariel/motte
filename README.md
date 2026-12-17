@@ -1,0 +1,109 @@
+# Motte
+
+Motte uses [Miru](https://github.com/hononeko/miru) playback history to decide when to remove media through Radarr and Sonarr. Write one boolean [CEL](https://cel.dev/) expression per file. The filename determines exactly what a match can remove. Webhook rules can hand the decision to another service.
+
+**Dry run is on by default.** It logs matches to stderr without sending webhooks, deleting media or starting grace timers. Review the matches before enabling live actions. Anyone who can change a rule can authorize a deletion in live mode.
+
+## Try a scan
+
+From the repository root with Go 1.27, supply `MOTTE_MIRU_API_KEY`, `MOTTE_RADARR_API_KEY` and `MOTTE_SONARR_API_KEY` through your environment. Use an admin API key for Miru so the scan can see the merged user list and all relevant libraries. Adjust the service URLs in [examples/motte.toml](examples/motte.toml) or override them with environment variables.
+
+```sh
+export MOTTE_CONFIG=examples/motte.toml
+go run ./cmd/motte -check
+go run ./cmd/motte -once
+```
+
+`-check` validates configuration and compiles the rules offline. `-once` runs a scan with the configured dry-run setting. Without flags, Motte scans at startup and waits for the configured interval after each scan. Restart to load changes.
+
+The [sample rules](examples/rules.d) use Miru's optional Seerr integration. They skip items whose requesters cannot be identified. To try a rule without Seerr, set `MOTTE_RULES='{"movie.delete.old.cel":"plays == 0 && age >= duration(\"4320h\")"}'` and run the dry scan again. This example only needs Miru and Radarr.
+
+## Scope and actions
+
+Use `<kind>.<action>.<name>.cel`. Names may contain letters, digits, underscores and hyphens.
+
+| Filename | Effect after grace |
+| --- | --- |
+| `movie.delete.old.cel` | Remove the Radarr movie entry and files, adding an import exclusion. |
+| `show.delete.old.cel` | Remove the entire Sonarr series and files, adding an import list exclusion. This can remove the entire series directory. |
+| `movie.delete-file.old.cel` | Remove only the selected Radarr movie file. |
+| `episode.delete-file.old.cel` | Remove only the selected Sonarr episode file. Skip files shared by multiple episodes. |
+| `movie.webhook.review.cel` | POST a JSON event. Also available for `show` and `episode`. |
+
+File-only actions leave monitoring to Radarr or Sonarr, which may download replacements. Motte rejects incompatible scope and action pairs at startup. If both movie deletion modes match an item, Motte reports a conflict and skips it. Multiple rules requesting the same deletion cause one delete. A separate matching webhook rule can run alongside a deletion.
+
+### What a rule sees
+
+| CEL variable | Meaning |
+| --- | --- |
+| `title`, `guid` | Display title and canonical provider identifier. Movies use TMDB. Shows and episodes use their own TVDB IDs. |
+| `size_bytes`, `monitored` | File size in bytes and the manager's monitoring flag. A show uses the sum of its tracked files. |
+| `age` | Duration since the file was added, using the newest file for a show. |
+| `plays`, `idle` | Count of playback history records, including partial plays, and time since the latest stop. With zero plays, idle equals age. |
+| `viewers`, `watched_by` | Distinct Miru viewer IDs with any play and with at least one play marked watched, respectively. For shows, one watched episode qualifies. |
+| `requesters`, `request_age` | Distinct requester IDs and time since the latest request reported by Miru. Rules referencing either require matched requesters on every available target. All reported request statuses count. |
+
+Durations use hours, minutes and seconds. For example, this `episode.delete-file.watched.cel` rule waits until two people have watched the episode and nobody has played it for 90 days.
+
+```cel
+size(watched_by) >= 2 && age >= duration("2160h") && idle >= duration("2160h")
+```
+
+Miru owns account links. Motte uses the canonical account ID for linked profiles and the media user ID otherwise. To exclude a specific requester, add `&& !("account-id" in requesters)` with their Miru ID. Motte stores no account mappings or playback history.
+
+### What protects a title
+
+Motte inventories only the managers required by the rules, including for webhooks. It resolves each provider ID and media type through Miru, then reads every page of history for each returned server and rating key. Missing or ambiguous matches are skipped. The scan depends on Miru's sync coverage, history retention and API visibility. A server or item absent from Miru cannot contribute plays.
+
+For shows, Motte enumerates current episodes and queries their exact keys in batches to avoid [a show filter limit](https://github.com/hononeko/miru/issues/496). It refuses empty, unavailable or capped lists of 5,000 children. Plays of episodes absent from the current list may be missing. An active stream blocks the matching item. When an episode stream has no show key, it blocks show actions on that server.
+
+In live mode, a matching rule starts a 30-day grace period. A completed scan that no longer matches clears that timer. An edit to the expression or a replacement file gets a fresh timer. The interval between scans counts toward grace, including downtime. Motte rechecks file identity and ownership just before deletion. The manager APIs cannot make the check and delete atomic. Keep only one worker active against a library.
+
+GETs have a 30-second timeout and up to two retries with jitter for transient failures. Writes are never retried within a scan. An interrupted scan can lose checkpoints. The next scan reads inventory afresh. Webhook receivers should deduplicate on the stable event ID because delivery may have succeeded before a checkpoint was saved.
+
+### Webhook body
+
+```json
+{
+  "version": 1,
+  "id": "opaque-event-id",
+  "rule": "movie.webhook.review.cel",
+  "kind": "movie",
+  "guid": "tmdb://603",
+  "title": "The Matrix",
+  "size_bytes": 8000000000,
+  "added": "2025-01-01T00:00:00Z"
+}
+```
+
+A 2xx response records delivery for the matching rule and file. Redirects are refused. The optional token is sent as a Bearer credential. The event contains no viewer identities or manager credentials.
+
+## Configuration
+
+The default file is `/etc/motte/motte.toml`. It can be absent. `MOTTE_CONFIG` selects an explicit file, which must exist. Every TOML field has an environment override named `MOTTE_` plus the uppercase field name, such as `MOTTE_DRY_RUN=false`.
+
+| TOML field | Default or requirement |
+| --- | --- |
+| `miru_url`, `miru_api_key` | Required. Use the base URL without the API suffix. |
+| `radarr_url`, `radarr_api_key` | Required for movies. |
+| `sonarr_url`, `sonarr_api_key` | Required for shows and episodes. |
+| `webhook_url`, `webhook_token` | Full destination URL required for webhook rules. Token optional. |
+| `dry_run`, `interval`, `grace` | `true`, `"6h"`, `"720h"`. A grace of `"0s"` permits action on first match. |
+| `rules_dir` | `/etc/motte/rules.d`. Load visible `*.cel` files. |
+| `rules` | Optional TOML table mapping quoted filenames to expressions. Replaces directory loading. `MOTTE_RULES` is a JSON object replacing the entire table. |
+| `state_file` | `/var/lib/motte/state.json`. Live mode needs a writable parent directory. |
+| `listen` | `:8080` for HTTP probes and metrics. |
+
+State schema version 1 stores a `matches` object keyed by a hash of the rule, source and file identity. Each value holds an RFC 3339 `since` timestamp and an optional `delivered` boolean. Unknown versions stop the scan. Losing state restarts grace and may repeat webhook events.
+
+## Kubernetes and releases
+
+Use [the Helm chart](charts/motte) with [example values](examples/values.yaml). Supply credentials in a Secret. Chart-managed TOML and CEL files come from a ConfigMap and changing them rolls the pod. Set `persistence.existingClaim` to keep grace timers and receipts across pod replacements. The default volume is ephemeral.
+
+```sh
+helm upgrade --install motte oci://ghcr.io/zariel/charts/motte -f examples/values.yaml
+```
+
+`/livez` and `/readyz` report that the configured worker is running. To detect failed or delayed scans, monitor `motte_scans_total`, `motte_last_success_timestamp_seconds` and `motte_decisions_total` at `/metrics`. Enable `monitoring.serviceMonitor.enabled` for Prometheus Operator. Logs are JSON on stderr.
+
+GitHub Actions tests Go, builds the image and lints the chart. Release Please opens a pull request on pushes to main using the GitHub App configured in the main-only `release-please` environment. Merging the release PR publishes the GitHub release. Its CI run pushes `ghcr.io/zariel/motte:vX.Y.Z` followed by the OCI chart at version `X.Y.Z`.

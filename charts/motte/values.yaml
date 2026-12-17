@@ -1,0 +1,24 @@
+image:
+  repository: ghcr.io/zariel/motte
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+env: []
+envFrom: []
+# TOML configuration and CEL rules are mounted as files when supplied.
+config: ""
+rules: {}
+persistence:
+  existingClaim: ""
+service:
+  port: 8080
+monitoring:
+  serviceMonitor:
+    enabled: false
+    labels: {}
+    interval: 30s
+    scrapeTimeout: 10s
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

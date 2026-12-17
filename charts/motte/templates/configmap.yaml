@@ -1,0 +1,15 @@
+{{- if or .Values.config .Values.rules }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "motte.name" . }}
+  labels:
+    {{- include "motte.labels" . | nindent 4 }}
+data:
+  {{- if .Values.config }}
+  motte.toml: {{ .Values.config | quote }}
+  {{- end }}
+  {{- range $name, $content := .Values.rules }}
+  {{ $name | quote }}: {{ $content | quote }}
+  {{- end }}
+{{- end }}

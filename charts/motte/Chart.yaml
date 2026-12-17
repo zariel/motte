@@ -1,0 +1,12 @@
+apiVersion: v2
+name: motte
+description: Media cleanup service
+type: application
+version: 0.0.0 # x-release-please-version
+appVersion: "0.0.0" # x-release-please-version
+kubeVersion: ">=1.25.0-0"
+home: https://github.com/zariel/motte
+sources:
+  - https://github.com/zariel/motte
+annotations:
+  org.opencontainers.image.source: https://github.com/zariel/motte

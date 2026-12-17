@@ -85,7 +85,7 @@ spec:
           configMap:
             name: {{ include "motte.name" . }}
             items:
-              - key: motte.toml
+              - key: config
                 path: motte.toml
         {{- end }}
         {{- if .Values.rules }}

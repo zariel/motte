@@ -7,7 +7,7 @@ metadata:
     {{- include "motte.labels" . | nindent 4 }}
 data:
   {{- if .Values.config }}
-  motte.toml: {{ .Values.config | quote }}
+  config: {{ .Values.config | quote }}
   {{- end }}
   {{- range $name, $content := .Values.rules }}
   {{ $name | quote }}: {{ $content | quote }}

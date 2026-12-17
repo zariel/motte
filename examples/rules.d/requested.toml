@@ -1,0 +1,23 @@
+# Allow 60 days for an unwatched movie, or 30 quiet days after a play.
+# A rule using requesters requires known request provenance in Miru.
+[[rules]]
+name = "requested-movie"
+scope = "movie"
+action = "delete"
+when = '''
+size(requesters) > 0 && age >= duration("720h") &&
+  ((plays == 0 && request_age >= duration("1440h") && age >= duration("1440h")) ||
+   (plays > 0 && idle >= duration("720h") && request_age >= duration("720h")))
+'''
+
+# This rule removes the entire show. Require every requester to have
+# completed at least one episode, or allow an unwatched request to expire.
+[[rules]]
+name = "requested-show"
+scope = "show"
+action = "delete"
+when = '''
+size(requesters) > 0 && request_age >= duration("720h") &&
+  age >= duration("720h") && idle >= duration("720h") &&
+  (plays == 0 || requesters.all(id, id in watched_by))
+'''

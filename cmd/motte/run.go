@@ -85,7 +85,7 @@ func (s *service) evaluate(ctx context.Context, i item, viewers map[string]strin
 func (s *service) apply(ctx context.Context, i item, matches []rule, previous, next state, now time.Time) error {
 	var deletion string
 	for _, r := range matches {
-		log := slog.With("rule", r.name, "title", i.title, "guid", i.guid(), "id", i.id, "file_id", i.fileID)
+		log := slog.With("rule", r.name, "scope", i.kind, "action", r.action, "title", i.title, "guid", i.guid(), "id", i.id, "file_id", i.fileID)
 		if s.dryRun {
 			decisions.WithLabelValues(i.kind, "dry_run").Inc()
 			log.Info("would match in live mode")
@@ -97,14 +97,14 @@ func (s *service) apply(ctx context.Context, i item, matches []rule, previous, n
 			entry.Since = now
 		}
 		next.Matches[key] = entry
-		if now.Sub(entry.Since) < s.grace {
-			log.Info("waiting for grace period", "eligible_at", entry.Since.Add(s.grace))
+		if now.Sub(entry.Since) < r.grace {
+			log.Info("waiting for grace period", "eligible_at", entry.Since.Add(r.grace))
 			decisions.WithLabelValues(i.kind, "pending").Inc()
 			continue
 		}
 		if r.action != "webhook" {
 			deletion = r.action
-			log.Info("approved deletion", "action", r.action)
+			log.Info("approved deletion")
 			continue
 		}
 		if entry.Delivered {

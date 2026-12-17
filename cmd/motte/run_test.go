@@ -71,7 +71,12 @@ func TestGraceAcrossScans(t *testing.T) {
 		t.Setenv("MOTTE_"+name+"_URL", server.URL)
 		t.Setenv("MOTTE_"+name+"_API_KEY", "key")
 	}
-	t.Setenv("MOTTE_RULES", `{"movie.delete.requested.cel":"idle >= duration('720h') && requesters.all(x, x in watched_by) && request_age > duration('720h')"}`)
+	const requested = `[[rules]]
+name = "Requested movies"
+scope = "movie"
+when = 'idle >= duration("720h") && requesters.all(x, x in watched_by) && request_age > duration("720h")'
+`
+	writeRuleFile(t, dir, "requested.toml", requested+`action = "delete-file"`)
 	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 	scan := func(day int, want int32) {
 		t.Helper()
@@ -100,8 +105,73 @@ func TestGraceAcrossScans(t *testing.T) {
 	scan(91, 0)
 	missing.Store(false)
 	scan(92, 0)
+
+	// Broadening the action must start a fresh grace period.
+	writeRuleFile(t, dir, "requested.toml", requested+`action = "delete"`)
 	scan(121, 0)
-	scan(122, 1)
+	scan(122, 0)
+	scan(151, 1)
+}
+
+func TestRegroupRulesPreservesIndependentTimers(t *testing.T) {
+	// Using the file as identity could collapse two timers or replay a webhook
+	// when an operator moves its rule to a different file.
+	events := make(chan string, 8)
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var event struct{ Rule string }
+		if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
+			t.Error(err)
+		}
+		events <- event.Rule
+	}))
+	defer receiver.Close()
+
+	dir := configEnvironment(t, configBase)
+	t.Setenv("MOTTE_DRY_RUN", "false")
+	t.Setenv("MOTTE_WEBHOOK_URL", receiver.URL)
+	t.Setenv("MOTTE_GRACE", "24h")
+	const early = `[[rules]]
+name = "early"
+scope = "movie"
+action = "webhook"
+grace = "1h"
+when = "true"
+`
+	const later = `[[rules]]
+name = "later"
+scope = "movie"
+action = "webhook"
+when = "true"
+`
+	writeRuleFile(t, dir, "both.toml", early+later)
+
+	previous := state{}
+	scan := func(hour int, want string) {
+		t.Helper()
+		s, err := load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := state{1, map[string]eligibility{}}
+		i := item{kind: "movie", providerID: 1}
+		now := time.Date(2025, 1, 1, hour, 0, 0, 0, time.UTC)
+		if err := s.apply(t.Context(), i, s.rules["movie"], previous, next, now); err != nil {
+			t.Fatal(err)
+		}
+		previous = next
+		if want != "" && (len(events) == 0 || <-events != want) {
+			t.Fatalf("hour %d: expected %s", hour, want)
+		}
+		if len(events) != 0 {
+			t.Fatalf("hour %d: unexpected event %s", hour, <-events)
+		}
+	}
+	scan(0, "")
+	scan(1, "early")
+	writeRuleFile(t, dir, "both.toml", later)
+	writeRuleFile(t, dir, "separate.toml", early)
+	scan(23, "")
+	scan(24, "later")
 }
 
 func TestInvalidStateStopsLiveScan(t *testing.T) {
@@ -140,7 +210,7 @@ func TestWebhookReceiptAndUncertainResponse(t *testing.T) {
 	defer receiver.Close()
 	s := service{webhook: api{receiver.URL, "token"}}
 	i := item{kind: "episode", id: 2, providerID: 12}
-	matches := []rule{{name: "episode.webhook.test.cel", action: "webhook"}}
+	matches := []rule{{name: "test-hook", action: "webhook"}}
 	path := filepath.Join(t.TempDir(), "state.json")
 	for n := range 3 {
 		previous, err := readState(path)

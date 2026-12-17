@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -15,21 +16,31 @@ import (
 )
 
 type config struct {
-	MiruURL      string            `toml:"miru_url"`
-	MiruAPIKey   string            `toml:"miru_api_key"`
-	RadarrURL    string            `toml:"radarr_url"`
-	RadarrAPIKey string            `toml:"radarr_api_key"`
-	SonarrURL    string            `toml:"sonarr_url"`
-	SonarrAPIKey string            `toml:"sonarr_api_key"`
-	WebhookURL   string            `toml:"webhook_url"`
-	WebhookToken string            `toml:"webhook_token"`
-	Listen       string            `toml:"listen"`
-	Interval     string            `toml:"interval"`
-	Grace        string            `toml:"grace"`
-	StateFile    string            `toml:"state_file"`
-	DryRun       bool              `toml:"dry_run"`
-	RulesDir     string            `toml:"rules_dir"`
-	Rules        map[string]string `toml:"rules"`
+	MiruURL      string       `toml:"miru_url"`
+	MiruAPIKey   string       `toml:"miru_api_key"`
+	RadarrURL    string       `toml:"radarr_url"`
+	RadarrAPIKey string       `toml:"radarr_api_key"`
+	SonarrURL    string       `toml:"sonarr_url"`
+	SonarrAPIKey string       `toml:"sonarr_api_key"`
+	WebhookURL   string       `toml:"webhook_url"`
+	WebhookToken string       `toml:"webhook_token"`
+	Listen       string       `toml:"listen"`
+	Interval     string       `toml:"interval"`
+	Grace        string       `toml:"grace"`
+	StateFile    string       `toml:"state_file"`
+	DryRun       bool         `toml:"dry_run"`
+	RulesDir     string       `toml:"rules_dir"`
+	Rules        []ruleConfig `toml:"rules"`
+}
+
+type ruleConfig struct {
+	Name    string  `toml:"name" json:"name"`
+	Scope   string  `toml:"scope" json:"scope"`
+	Action  string  `toml:"action" json:"action"`
+	When    string  `toml:"when" json:"when"`
+	Enabled *bool   `toml:"enabled" json:"enabled"`
+	Grace   *string `toml:"grace" json:"grace"`
+	source  string
 }
 
 type service struct {
@@ -40,19 +51,94 @@ type service struct {
 	rules                         map[string][]rule
 }
 
+func readTOML(path string, dst any) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := toml.NewDecoder(f).DisallowUnknownFields().Decode(dst); err != nil {
+		var unknown *toml.StrictMissingError
+		if errors.As(err, &unknown) && len(unknown.Errors) > 0 {
+			field := unknown.Errors[0]
+			line, _ := field.Position()
+			return fmt.Errorf("%s:%d: unknown field %q", path, line, strings.Join(field.Key(), "."))
+		}
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+func (c config) ruleConfigs(source string) ([]ruleConfig, error) {
+	if v, ok := os.LookupEnv("MOTTE_RULES"); ok {
+		source = "MOTTE_RULES"
+		dec := json.NewDecoder(strings.NewReader(v))
+		dec.DisallowUnknownFields()
+		c.Rules = nil
+		if err := dec.Decode(&c.Rules); err != nil {
+			return nil, fmt.Errorf("MOTTE_RULES: %w", err)
+		}
+		if c.Rules == nil || dec.Decode(new(any)) != io.EOF {
+			return nil, errors.New("MOTTE_RULES must be a JSON array of rules")
+		}
+	}
+	if c.Rules != nil {
+		for n := range c.Rules {
+			c.Rules[n].source = source
+		}
+		return c.Rules, nil
+	}
+
+	entries, err := os.ReadDir(c.RulesDir)
+	if err != nil {
+		return nil, err
+	}
+	var rules []ruleConfig
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || strings.HasPrefix(name, ".") {
+			continue
+		}
+		if strings.HasSuffix(name, ".cel") {
+			return nil, fmt.Errorf("%s: migrate standalone CEL to [[rules]] in a .toml file", name)
+		}
+		if !strings.HasSuffix(name, ".toml") {
+			continue
+		}
+		path := filepath.Join(c.RulesDir, name)
+		var file struct {
+			Rules []ruleConfig `toml:"rules"`
+		}
+		if err := readTOML(path, &file); err != nil {
+			return nil, err
+		}
+		if len(file.Rules) == 0 {
+			return nil, fmt.Errorf("%s: expected at least one [[rules]] table", path)
+		}
+		for _, r := range file.Rules {
+			r.source = path
+			rules = append(rules, r)
+		}
+	}
+	return rules, nil
+}
+
+func parseGrace(value string) (time.Duration, error) {
+	d, err := time.ParseDuration(value)
+	if err != nil || d < 0 {
+		return 0, errors.New("grace must be a nonnegative duration")
+	}
+	return d, nil
+}
+
 func load() (*service, error) {
 	c := config{Listen: ":8080", Interval: "6h", Grace: "720h", StateFile: "/var/lib/motte/state.json", DryRun: true, RulesDir: "/etc/motte/rules.d"}
 	path, explicit := os.LookupEnv("MOTTE_CONFIG")
 	if !explicit {
 		path = "/etc/motte/motte.toml"
 	}
-	f, err := os.Open(path)
-	if err == nil {
-		defer f.Close()
-		if err := toml.NewDecoder(f).DisallowUnknownFields().Decode(&c); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-	} else if explicit || !errors.Is(err, os.ErrNotExist) {
+	err := readTOML(path, &c)
+	if err != nil && (explicit || !errors.Is(err, os.ErrNotExist)) {
 		return nil, err
 	}
 
@@ -71,48 +157,30 @@ func load() (*service, error) {
 			return nil, fmt.Errorf("MOTTE_DRY_RUN: %w", err)
 		}
 	}
-	if v, ok := os.LookupEnv("MOTTE_RULES"); ok {
-		c.Rules = nil
-		if err := json.Unmarshal([]byte(v), &c.Rules); err != nil || c.Rules == nil {
-			return nil, errors.New("MOTTE_RULES must be a JSON object of CEL files")
-		}
-	}
-	if c.Rules == nil {
-		c.Rules = map[string]string{}
-		entries, err := os.ReadDir(c.RulesDir)
-		if err != nil {
-			return nil, err
-		}
-		for _, e := range entries {
-			if strings.HasSuffix(e.Name(), ".cel") && !strings.HasPrefix(e.Name(), ".") {
-				data, err := os.ReadFile(filepath.Join(c.RulesDir, e.Name()))
-				if err != nil {
-					return nil, err
-				}
-				c.Rules[e.Name()] = string(data)
-			}
-		}
-	}
-	rules, err := compile(c.Rules)
+	configs, err := c.ruleConfigs(path)
 	if err != nil {
 		return nil, err
 	}
-	s := &service{listen: c.Listen, stateFile: c.StateFile, dryRun: c.DryRun, rules: rules,
+	s := &service{listen: c.Listen, stateFile: c.StateFile, dryRun: c.DryRun,
 		miru: api{c.MiruURL, c.MiruAPIKey}, radarr: api{c.RadarrURL, c.RadarrAPIKey}, sonarr: api{c.SonarrURL, c.SonarrAPIKey}, webhook: api{c.WebhookURL, c.WebhookToken}}
 	s.interval, err = time.ParseDuration(c.Interval)
 	if err != nil || s.interval <= 0 {
 		return nil, errors.New("interval must be a positive duration")
 	}
-	s.grace, err = time.ParseDuration(c.Grace)
-	if err != nil || s.grace < 0 {
-		return nil, errors.New("grace must be a nonnegative duration")
+	s.grace, err = parseGrace(c.Grace)
+	if err != nil {
+		return nil, err
+	}
+	s.rules, err = compile(configs, s.grace)
+	if err != nil {
+		return nil, err
 	}
 	if s.listen == "" || s.stateFile == "" {
 		return nil, errors.New("listen and state_file cannot be empty")
 	}
 
 	required := map[string]*api{"miru": &s.miru}
-	for kind, group := range rules {
+	for kind, group := range s.rules {
 		if kind == "movie" {
 			required["radarr"] = &s.radarr
 		} else {

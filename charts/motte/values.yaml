@@ -5,8 +5,9 @@ image:
 imagePullSecrets: []
 env: []
 envFrom: []
-# TOML configuration and CEL rules are mounted as files when supplied.
+# TOML configuration is mounted as /etc/motte/motte.toml.
 config: ""
+# Map .toml filenames to rule file contents under /etc/motte/rules.d.
 rules: {}
 persistence:
   existingClaim: ""

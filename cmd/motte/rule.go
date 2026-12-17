@@ -1,11 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/cel-go/cel"
@@ -13,16 +14,15 @@ import (
 
 type rule struct {
 	name, action string
+	grace        time.Duration
 	hash         [32]byte
 	program      cel.Program
 	requests     bool
 }
 
-var filename = regexp.MustCompile(`^(movie|show|episode)\.(delete|delete-file|webhook)\.([a-zA-Z0-9_-]+)\.cel$`)
-
-func compile(files map[string]string) (map[string][]rule, error) {
-	if len(files) == 0 {
-		return nil, fmt.Errorf("no CEL rules configured")
+func compile(configs []ruleConfig, defaultGrace time.Duration) (map[string][]rule, error) {
+	if len(configs) == 0 {
+		return nil, fmt.Errorf("no rules configured")
 	}
 	stringsType := cel.ListType(cel.StringType)
 	env, err := cel.NewEnv(
@@ -35,28 +35,52 @@ func compile(files map[string]string) (map[string][]rule, error) {
 		return nil, err
 	}
 
+	// Keep execution order stable when a rule moves between files.
+	slices.SortFunc(configs, func(a, b ruleConfig) int { return cmp.Compare(a.Name, b.Name) })
 	groups := map[string][]rule{}
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		parts := filename.FindStringSubmatch(name)
-		if parts == nil {
-			return nil, fmt.Errorf("%s: expected <movie|show|episode>.<delete|delete-file|webhook>.<name>.cel", name)
+	for n, cfg := range configs {
+		name, kind, action := cfg.Name, cfg.Scope, cfg.Action
+		if strings.TrimSpace(name) == "" {
+			return nil, fmt.Errorf("%s: rule name is required", cfg.source)
 		}
-		kind, action := parts[1], parts[2]
-		if kind == "episode" && action == "delete" || kind == "show" && action == "delete-file" {
-			return nil, fmt.Errorf("%s: invalid action for %s", name, kind)
+		if n > 0 && name == configs[n-1].Name {
+			return nil, fmt.Errorf("duplicate rule name %q in %s and %s", name, configs[n-1].source, cfg.source)
 		}
-		ast, issues := env.Compile(files[name])
+		if kind != "movie" && kind != "show" && kind != "episode" {
+			return nil, fmt.Errorf("%s: %q: invalid scope %q", cfg.source, name, kind)
+		}
+		valid := action == "webhook" ||
+			action == "delete" && (kind == "movie" || kind == "show") ||
+			action == "delete-file" && (kind == "movie" || kind == "episode")
+		if !valid {
+			return nil, fmt.Errorf("%s: %q: invalid action %q for %s", cfg.source, name, action, kind)
+		}
+
+		grace := defaultGrace
+		if cfg.Grace != nil {
+			grace, err = parseGrace(*cfg.Grace)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %q: %w", cfg.source, name, err)
+			}
+		}
+
+		ast, issues := env.Compile(cfg.When)
 		if issues.Err() != nil {
-			return nil, fmt.Errorf("%s: %w", name, issues.Err())
+			return nil, fmt.Errorf("%s: %q: when: %w", cfg.source, name, issues.Err())
 		}
 		if !ast.OutputType().IsExactType(cel.BoolType) {
-			return nil, fmt.Errorf("%s: rule must return bool", name)
+			return nil, fmt.Errorf("%s: %q: when must return bool", cfg.source, name)
+		}
+		if cfg.Enabled != nil && !*cfg.Enabled {
+			continue
 		}
 		prg, err := env.Program(ast, cel.CostLimit(100000))
 		if err != nil {
 			return nil, err
 		}
-		r := rule{name: name, action: action, hash: sha256.Sum256([]byte(files[name])), program: prg}
+
+		// An action change must not inherit another action's grace timer or receipt.
+		r := rule{name: name, action: action, grace: grace, hash: sha256.Sum256([]byte(action + "\x00" + cfg.When)), program: prg}
 		for _, ref := range ast.NativeRep().ReferenceMap() {
 			if ref.Name == "requesters" || ref.Name == "request_age" {
 				r.requests = true

@@ -126,3 +126,39 @@ when = 'requesters.size() == 0'
 		t.Fatalf("matches %v error %v", matches, err)
 	}
 }
+
+func TestMissingRequestTargetBlocksAllActions(t *testing.T) {
+	// A stale target could otherwise leave an earlier match eligible or
+	// turn unavailable data into a match for a negative availability test.
+	for _, code := range []int{http.StatusNotFound, http.StatusForbidden} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /api/v1/media/1", func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(code)
+			})
+			s := movieScan(t, `[[rules]]
+name = "first"
+scope = "movie"
+action = "delete"
+when = "true"
+[[rules]]
+name = "second"
+scope = "movie"
+action = "delete"
+when = "!has_availability"
+`, mux)
+			scope := scanScope{service: s, outcomes: make(map[string]int)}
+			matches, err := scope.evaluate(t.Context(), item{kind: "movie", providerID: 603}, time.Now())
+			if len(matches) != 0 {
+				t.Fatal("matched despite failed lookup")
+			}
+			if code == http.StatusNotFound {
+				if err != nil || scope.outcomes["missing_target"] != 1 {
+					t.Fatalf("expected missing_target, got %v, %v", scope.outcomes, err)
+				}
+			} else if err == nil {
+				t.Fatal("concealed authorization failure")
+			}
+		})
+	}
+}

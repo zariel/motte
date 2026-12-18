@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -64,6 +65,13 @@ func (s *scanScope) evaluate(ctx context.Context, i item, now time.Time) ([]rule
 		if r.requests || r.availability {
 			if _, ok := facts["requesters"]; !ok {
 				info, err := s.miru.requests(ctx, targets, s.viewers)
+				// A live key that disappeared between resolution and lookup
+				// invalidates the item, including any earlier rule matches.
+				if errors.Is(err, statusError(http.StatusNotFound)) {
+					s.record(i, "missing_target")
+					i.logger().Warn("Miru could not find a resolved target", "reason", "missing_target")
+					return nil, nil
+				}
 				if err != nil {
 					return nil, err
 				}
@@ -203,7 +211,7 @@ func (s *service) scan(ctx context.Context, clock func() time.Time) error {
 	for _, kind := range kinds {
 		items := inventories[kind]
 		scope := scanScope{service: s, viewers: viewers, parents: make(streamParents), outcomes: map[string]int{
-			"unknown_status": 0, "unresolved": 0, "no_request_identity": 0, "active": 0, "conflict": 0, "error": 0,
+			"unknown_status": 0, "unresolved": 0, "missing_target": 0, "no_request_identity": 0, "active": 0, "conflict": 0, "error": 0,
 			"dry_run": 0, "pending": 0, "webhook": 0, "delete": 0, "delete-file": 0,
 		}}
 		if kind == "show" {

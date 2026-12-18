@@ -69,6 +69,10 @@ func (a api) write(ctx context.Context, method, path string, body any) error {
 	return err
 }
 
+type statusError int
+
+func (e statusError) Error() string { return fmt.Sprintf("HTTP %d", e) }
+
 func send(req *http.Request, out any) (bool, error) {
 	resp, err := client.Do(req)
 	if err != nil {
@@ -81,7 +85,7 @@ func send(req *http.Request, out any) (bool, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return resp.StatusCode == 429 || resp.StatusCode >= 500, fmt.Errorf("%s %s: HTTP %d", req.Method, req.URL.Host, resp.StatusCode)
+		return resp.StatusCode == 429 || resp.StatusCode >= 500, fmt.Errorf("%s %s: %w", req.Method, req.URL.Host, statusError(resp.StatusCode))
 	}
 	if out == nil {
 		_, err = io.Copy(io.Discard, resp.Body)

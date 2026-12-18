@@ -36,9 +36,33 @@
           }
         }
       ]
+    },
+    "existingConfigMap": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/definitions/mapName" },
+        "key": { "type": "string", "pattern": "^[a-zA-Z0-9._-]+$", "default": "motte.toml" }
+      }
+    },
+    "existingRulesConfigMap": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/definitions/mapName" },
+        "keys": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/ruleFile" },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      }
     }
   },
   "definitions": {
+    "mapName": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", "maxLength": 253 },
     "ruleFile": { "type": "string", "pattern": "^[a-zA-Z0-9_-][a-zA-Z0-9._-]*\\.toml$", "maxLength": 253 },
     "ruleList": {
       "type": "array",

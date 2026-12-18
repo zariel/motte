@@ -228,11 +228,53 @@ rules:
 
 func TestChartRejectsInvalidValues(t *testing.T) {
 	for _, values := range []string{
+		"config: {dry_run: false}\nexistingConfigMap: {name: external, key: motte.toml}\n",
+		"rules: {a.toml: 'raw'}\nexistingRulesConfigMap: {name: external}\n",
+		"existingConfigMap: {name: shared}\nexistingRulesConfigMap: {name: shared, keys: [motte.toml]}",
+		"existingConfigMap: {name: test-motte}\nrules: {a.toml: raw}",
 		"rules: {a.toml: []}",
 		"rules: {bad.cel: 'true'}\n",
 		"config: {dry_run: 'false'}\n",
+		"existingConfigMap: {name: shared}\nexistingRulesConfigMap: {name: shared}\n",
 		"rules: [{name: bad, scope: unknown, action: delete, when: 'true'}]\n",
 	} {
 		t.Run(values, func(t *testing.T) { renderChart(t, values, true) })
+	}
+}
+
+func TestChartExternalConfigMaps(t *testing.T) {
+	const configText = `miru_url = "https://miru.example"
+radarr_url = "https://radarr.example"
+dry_run = false`
+	external := map[string]map[string]string{
+		"external-config": {"motte.toml": configText},
+		"external-rules":  {"a.toml": "[[rules]]\nname = \"external\"\nscope = \"movie\"\naction = \"delete\"\nwhen = \"true\"\n"},
+	}
+	external["shared"] = map[string]string{"main": configText, "chosen.toml": external["external-rules"]["a.toml"], "ignored.toml": "invalid TOML"}
+	cases := []struct{ name, values string }{
+		{"shared map", `existingConfigMap: {name: shared, key: main}
+existingRulesConfigMap: {name: shared, keys: [chosen.toml]}`},
+		{"both external", `existingConfigMap: {name: external-config}
+existingRulesConfigMap: {name: external-rules, keys: [a.toml]}
+`},
+		{"external rules", `config:
+  ` + chartConfig + `
+existingRulesConfigMap: {name: external-rules}
+`},
+		{"external config", `existingConfigMap: {name: external-config}
+rules:
+  - name: external
+    scope: movie
+    action: delete
+    when: "true"
+`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := loadChart(t, renderChart(t, tc.values, false), external)
+			if s.dryRun || len(s.rules["movie"]) != 1 || s.rules["movie"][0].name != "external" {
+				t.Fatalf("unexpected config: %+v", s)
+			}
+		})
 	}
 }

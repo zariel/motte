@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - helmrelease.yaml
+  - ocirepository.yaml
+configurations:
+  - kustomizeconfig.yaml
+configMapGenerator:
+  - name: motte-config
+    files:
+      - motte.toml
+  - name: motte-rules
+    files:
+      - rules.toml

@@ -1,3 +1,23 @@
+{{- $config := .Values.existingConfigMap | default dict -}}
+{{- $rules := .Values.existingRulesConfigMap | default dict -}}
+{{- $managed := include "motte.name" . -}}
+{{- if and .Values.config $config.name -}}
+  {{- fail "choose either config or existingConfigMap" -}}
+{{- end -}}
+{{- if and .Values.rules $rules.name -}}
+  {{- fail "choose either rules or existingRulesConfigMap" -}}
+{{- end -}}
+{{- if and $config.name (eq $config.name $rules.name) -}}
+  {{- if not $rules.keys -}}
+    {{- fail "select existingRulesConfigMap.keys when sharing a ConfigMap with existingConfigMap" -}}
+  {{- end -}}
+  {{- if has ($config.key | default "motte.toml") $rules.keys -}}
+    {{- fail "existingRulesConfigMap.keys must exclude the main config key" -}}
+  {{- end -}}
+{{- end -}}
+{{- if and (or .Values.config .Values.rules) (or (eq $managed $config.name) (eq $managed $rules.name)) -}}
+  {{- fail "an existing ConfigMap cannot have the same name as the chart-managed ConfigMap" -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -61,13 +81,13 @@ spec:
           volumeMounts:
             - name: state
               mountPath: /var/lib/motte
-            {{- if .Values.config }}
+            {{- if or .Values.config $config.name }}
             - name: config
               mountPath: /etc/motte/motte.toml
               subPath: motte.toml
               readOnly: true
             {{- end }}
-            {{- if .Values.rules }}
+            {{- if or .Values.rules $rules.name }}
             - name: rules
               mountPath: /etc/motte/rules.d
               readOnly: true
@@ -80,23 +100,29 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
-        {{- if .Values.config }}
+        {{- if or .Values.config $config.name }}
         - name: config
           configMap:
-            name: {{ include "motte.name" . }}
+            name: {{ $config.name | default $managed | quote }}
             items:
-              - key: config
+              - key: {{ if $config.name }}{{ $config.key | default "motte.toml" | quote }}{{ else }}config{{ end }}
                 path: motte.toml
         {{- end }}
-        {{- if .Values.rules }}
+        {{- if or .Values.rules $rules.name }}
         - name: rules
           configMap:
-            name: {{ include "motte.name" . }}
+            name: {{ $rules.name | default $managed | quote }}
+            {{- $keys := $rules.keys }}
+            {{- if .Values.rules }}
+              {{- $keys = keys (include "motte.ruleFiles" . | fromJson) | sortAlpha }}
+            {{- end }}
+            {{- if $keys }}
             items:
-              {{- range $name, $_ := include "motte.ruleFiles" . | fromJson }}
+              {{- range $name := $keys }}
               - key: {{ $name | quote }}
                 path: {{ $name | quote }}
               {{- end }}
+            {{- end }}
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}

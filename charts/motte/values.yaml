@@ -11,6 +11,13 @@ config: null
 # A list of rules, or a map of .toml filenames to lists or raw TOML.
 # Each rule needs name, scope, action and when. See examples/values.yaml.
 rules: null
+# Substitute an existing ConfigMap for either source independently.
+# existingConfigMap:
+#   name: motte-config
+#   key: motte.toml
+# existingRulesConfigMap:
+#   name: motte-rules
+#   keys: [movies.toml, shows.toml]  # Omit to mount all keys.
 persistence:
   existingClaim: ""
 service:

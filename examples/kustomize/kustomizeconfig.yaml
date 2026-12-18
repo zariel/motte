@@ -1,0 +1,10 @@
+nameReference:
+  - version: v1
+    kind: ConfigMap
+    fieldSpecs:
+      - group: helm.toolkit.fluxcd.io
+        kind: HelmRelease
+        path: spec/values/existingConfigMap/name
+      - group: helm.toolkit.fluxcd.io
+        kind: HelmRelease
+        path: spec/values/existingRulesConfigMap/name

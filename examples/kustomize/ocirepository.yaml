@@ -1,0 +1,12 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: motte
+spec:
+  interval: 15m
+  url: oci://ghcr.io/zariel/charts/motte
+  ref:
+    semver: ">=0.4.0"
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy

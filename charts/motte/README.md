@@ -43,6 +43,23 @@ rules:
 
 The [values schema](values.schema.json) validates field names and types. Motte checks CEL expressions and scope/action combinations at startup. Show and episode rules need Sonarr credentials. Webhooks need a URL. Keep the HTTP listener on port 8080 and use the default rules directory with the chart mounts.
 
+### Existing ConfigMaps
+
+You can supply either file source independently. Omit `config` when setting `existingConfigMap`, and omit `rules` when setting `existingRulesConfigMap`. The maps must exist in the release namespace. With both sources external the chart creates no ConfigMap.
+
+```yaml
+existingConfigMap:
+  name: motte-config
+  key: motte.toml # default
+existingRulesConfigMap:
+  name: motte-rules
+  keys: [movies.toml, shows.toml] # omit to mount all keys
+```
+
+To use one ConfigMap for both sources, set both names to that map and list just the rule filenames in `keys`. This keeps the main configuration out of the rule directory.
+
+Motte reads files on startup. The chart rolls the pod when its own files change. For external files, the [Flux example](../../examples/kustomize) uses `configMapGenerator` with hashed names. Its `nameReference` configuration rewrites both names inside the HelmRelease so each change triggers a rollout. Run `kubectl kustomize examples/kustomize` from the repository root to inspect the result. With stable external names, arrange a restart when contents change.
+
 ### Raw TOML escape hatch
 
 Existing values still work. Pass literal TOML as the `config` string or as a filename’s value in `rules`. Raw and structured files can coexist. Values are never evaluated as Helm templates. Inline `[[rules]]` in the main file replace directory rules, and `MOTTE_RULES` overrides both sources with a JSON array.

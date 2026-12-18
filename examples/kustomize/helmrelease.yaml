@@ -1,0 +1,18 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: motte
+spec:
+  interval: 30m
+  chartRef:
+    kind: OCIRepository
+    name: motte
+  values:
+    existingConfigMap:
+      name: motte-config
+    existingRulesConfigMap:
+      name: motte-rules
+    envFrom:
+      # Create this Secret with MOTTE_MIRU_API_KEY and MOTTE_RADARR_API_KEY.
+      - secretRef:
+          name: motte

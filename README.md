@@ -120,7 +120,7 @@ State schema version 1 stores a `matches` object keyed by a hash of the rule, so
 
 ## Kubernetes and releases
 
-Use [the Helm chart](charts/motte) with [example values](examples/values.yaml). Supply credentials in a Secret. Set `config` and `rules` as typed YAML values. The chart renders TOML and rolls the pod when it changes. Set `persistence.existingClaim` to keep grace timers and receipts across pod replacements. The default volume is ephemeral.
+Use [the Helm chart](charts/motte) with [example values](examples/values.yaml). Supply credentials in a Secret. Set `config` and `rules` as typed YAML values. The chart renders TOML and rolls the pod when it changes. Alternatively, reference existing ConfigMaps for either source. The [Flux example](examples/kustomize) uses Kustomize to generate versioned ConfigMaps. Set `persistence.existingClaim` to keep grace timers and receipts across pod replacements. The default volume is ephemeral.
 
 ```sh
 helm upgrade --install motte oci://ghcr.io/zariel/charts/motte -f examples/values.yaml

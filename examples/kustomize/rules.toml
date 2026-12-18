@@ -1,0 +1,5 @@
+[[rules]]
+name = "old-movies"
+scope = "movie"
+action = "delete"
+when = 'age >= duration("4320h") && idle >= duration("4320h")'

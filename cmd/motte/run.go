@@ -21,6 +21,7 @@ type scanScope struct {
 	*service
 	viewers  map[string]string
 	parents  streamParents
+	sources  map[string]*episodeHistory
 	outcomes map[string]int
 }
 
@@ -48,13 +49,9 @@ func (s *scanScope) evaluate(ctx context.Context, i item, now time.Time) ([]rule
 		return nil, nil
 	}
 
-	var plays []play
-	for _, t := range targets {
-		history, err := s.miru.history(ctx, t, s.viewers)
-		if err != nil {
-			return nil, err
-		}
-		plays = append(plays, history...)
+	plays, err := s.itemHistory(ctx, targets)
+	if err != nil {
+		return nil, err
 	}
 	facts := i.facts(now, plays)
 	var matches []rule
@@ -194,6 +191,14 @@ func (s *service) scan(ctx context.Context, clock func() time.Time) error {
 		return err
 	}
 
+	var sources map[string]*episodeHistory
+	if len(inventories["show"]) > 0 {
+		sources, err = s.miru.historySources(ctx)
+		if err != nil {
+			return fmt.Errorf("Miru servers: %w", err)
+		}
+	}
+
 	failures := 0
 	for _, kind := range kinds {
 		items := inventories[kind]
@@ -201,6 +206,9 @@ func (s *service) scan(ctx context.Context, clock func() time.Time) error {
 			"unknown_status": 0, "unresolved": 0, "no_request_identity": 0, "active": 0, "conflict": 0, "error": 0,
 			"dry_run": 0, "pending": 0, "webhook": 0, "delete": 0, "delete-file": 0,
 		}}
+		if kind == "show" {
+			scope.sources = sources
+		}
 		for _, i := range items {
 			if err := ctx.Err(); err != nil {
 				return err

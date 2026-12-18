@@ -17,6 +17,9 @@ func showScan(t *testing.T, when string, mux *http.ServeMux) *service {
 	mux.HandleFunc("GET /api/v3/episodefile", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `[{"id":1,"size":100,"dateAdded":"2024-01-01T00:00:00Z"}]`)
 	})
+	mux.HandleFunc("GET /api/v1/servers", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"servers":[{"id":"s","capabilities":{"supportsMediaChildren":true}}]}`)
+	})
 	mux.HandleFunc("GET /api/v1/users", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"users":[]}`) })
 	mux.HandleFunc("GET /api/v1/streams", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"streams":[],"totalCount":0}`) })
 	return scanService(t, `

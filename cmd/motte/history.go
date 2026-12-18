@@ -4,13 +4,15 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"time"
 )
 
 type play struct {
-	viewer  string
-	stopped time.Time
-	watched bool
+	viewer    string
+	key, show string
+	stopped   time.Time
+	watched   bool
 }
 
 func (a api) viewers(ctx context.Context) (map[string]string, error) {
@@ -48,6 +50,80 @@ func (a api) viewers(ctx context.Context) (map[string]string, error) {
 		}
 	}
 	return result, nil
+}
+
+// Servers without child enumeration can still supply a complete playback
+// history. Fetch it once per scan and never treat a failed page as zero plays.
+type episodeHistory struct {
+	byShow map[string][]play
+	byKey  map[string][]play
+	err    error
+}
+
+func (a api) historySources(ctx context.Context) (map[string]*episodeHistory, error) {
+	var data struct {
+		Servers []struct {
+			ID           string
+			Capabilities struct{ SupportsMediaChildren *bool }
+		}
+	}
+	if err := a.get(ctx, "/api/v1/servers", &data); err != nil {
+		return nil, err
+	}
+	if data.Servers == nil {
+		return nil, fmt.Errorf("incomplete server list")
+	}
+	sources := make(map[string]*episodeHistory)
+	for _, server := range data.Servers {
+		if supported := server.Capabilities.SupportsMediaChildren; supported != nil && !*supported {
+			sources[server.ID] = &episodeHistory{}
+		}
+	}
+	return sources, nil
+}
+
+func (s *scanScope) itemHistory(ctx context.Context, targets []target) ([]play, error) {
+	var plays []play
+	for _, t := range targets {
+		source := s.sources[t.ServerID]
+		if source == nil {
+			batch, err := s.miru.history(ctx, t, s.viewers)
+			if err != nil {
+				return nil, err
+			}
+			plays = append(plays, batch...)
+			continue
+		}
+
+		if source.byShow == nil && source.err == nil {
+			batch, err := s.miru.historyBatch(ctx, t.ServerID, nil, s.viewers)
+			source.err = err
+			if err == nil {
+				source.byShow = make(map[string][]play)
+				source.byKey = make(map[string][]play)
+				for _, p := range batch {
+					source.byShow[p.show] = append(source.byShow[p.show], p)
+					source.byKey[p.key] = append(source.byKey[p.key], p)
+				}
+			}
+		}
+		if source.err != nil {
+			return nil, source.err
+		}
+		if t.Available {
+			plays = append(plays, source.byShow[t.RatingKey]...)
+			continue
+		}
+		// A non-live key may name a former episode already included via its show.
+		for _, p := range source.byKey[t.RatingKey] {
+			if !slices.ContainsFunc(targets, func(other target) bool {
+				return other.Available && other.ServerID == t.ServerID && other.RatingKey == p.show
+			}) {
+				plays = append(plays, p)
+			}
+		}
+	}
+	return plays, nil
 }
 
 func (a api) history(ctx context.Context, t target, viewers map[string]string) ([]play, error) {
@@ -100,7 +176,12 @@ func (a api) history(ctx context.Context, t target, viewers map[string]string) (
 }
 
 func (a api) historyBatch(ctx context.Context, serverID string, keys []string, viewers map[string]string) ([]play, error) {
-	query := url.Values{"serverId": {serverID}, "pageSize": {"100"}, "includeTotal": {"true"}, "ratingKey": keys}
+	query := url.Values{"serverId": {serverID}, "pageSize": {"100"}, "includeTotal": {"true"}}
+	if keys == nil {
+		query.Set("mediaType", "episode")
+	} else {
+		query["ratingKey"] = keys
+	}
 	allowed := make(map[string]bool, len(keys))
 	for _, key := range keys {
 		allowed[key] = true
@@ -112,12 +193,13 @@ func (a api) historyBatch(ctx context.Context, serverID string, keys []string, v
 	for {
 		var response struct {
 			Items *[]struct {
-				ID        string `json:"id"`
-				ServerID  string `json:"serverId"`
-				RatingKey string `json:"ratingKey"`
-				UserID    string `json:"userId"`
-				Stopped   *int64 `json:"stoppedAtMs"`
-				Watched   *bool  `json:"isWatched"`
+				ID                              string `json:"id"`
+				GrandparentRatingKey, MediaType string
+				ServerID                        string `json:"serverId"`
+				RatingKey                       string `json:"ratingKey"`
+				UserID                          string `json:"userId"`
+				Stopped                         *int64 `json:"stoppedAtMs"`
+				Watched                         *bool  `json:"isWatched"`
 			} `json:"items"`
 			Total *int    `json:"totalCount"`
 			Next  *string `json:"nextCursor"`
@@ -134,15 +216,22 @@ func (a api) historyBatch(ctx context.Context, serverID string, keys []string, v
 			return nil, fmt.Errorf("history total changed")
 		}
 		for _, item := range *response.Items {
-			if item.ID == "" || seenItems[item.ID] || item.ServerID != serverID || !allowed[item.RatingKey] || item.UserID == "" || item.Stopped == nil || *item.Stopped <= 0 || item.Watched == nil {
+			if item.ID == "" || seenItems[item.ID] || item.ServerID != serverID || item.RatingKey == "" || item.UserID == "" || item.Stopped == nil || *item.Stopped <= 0 || item.Watched == nil {
 				return nil, fmt.Errorf("invalid or duplicate history item %q", item.ID)
+			}
+			if keys == nil {
+				if item.MediaType != "episode" || item.GrandparentRatingKey == "" {
+					return nil, fmt.Errorf("episode history cannot be assigned to a show on server %s", serverID)
+				}
+			} else if !allowed[item.RatingKey] {
+				return nil, fmt.Errorf("unexpected history key %q", item.RatingKey)
 			}
 			seenItems[item.ID] = true
 			viewer := item.UserID
 			if canonical, ok := viewers[viewer]; ok {
 				viewer = canonical
 			}
-			plays = append(plays, play{viewer: viewer, stopped: time.UnixMilli(*item.Stopped), watched: *item.Watched})
+			plays = append(plays, play{viewer: viewer, key: item.RatingKey, show: item.GrandparentRatingKey, stopped: time.UnixMilli(*item.Stopped), watched: *item.Watched})
 		}
 		if len(plays) > *total {
 			return nil, fmt.Errorf("history exceeds total")

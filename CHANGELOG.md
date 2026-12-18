@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0](https://github.com/zariel/motte/compare/v0.2.0...v0.3.0) (2026-12-18)
+
+
+### Features
+
+* expose Seerr availability time to cleanup rules ([13044c1](https://github.com/zariel/motte/commit/13044c100d77536cd6dee02b20a66dac4ad2ed98))
+* expose Sonarr's ended flag to show rules ([40a1c0e](https://github.com/zariel/motte/commit/40a1c0e425b0d10c21f8099d87e754755719f04d))
+* identify viewers who finished every episode of a show ([66081dc](https://github.com/zariel/motte/commit/66081dc79137f76f4021ee91b77294293ee4f135))
+* measure idle time since the latest completed play ([3f2d670](https://github.com/zariel/motte/commit/3f2d670f994f61b90853392c398c07291a347be1))
+
+
+### Bug Fixes
+
+* include server-wide episode history when listing is unsupported ([264e2ee](https://github.com/zariel/motte/commit/264e2ee1740d52fc9b2982e43f621e4c36e3fcbf))
+* skip stale Miru targets during request lookup ([91d448c](https://github.com/zariel/motte/commit/91d448cede32851eb7da08b4fde7b7edebf69c19))
+
 ## [0.2.0](https://github.com/zariel/motte/compare/v0.1.0...v0.2.0) (2026-12-18)
 
 

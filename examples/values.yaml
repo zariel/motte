@@ -1,15 +1,16 @@
+# yaml-language-server: $schema=../charts/motte/values.schema.json
 # The Secret holds MOTTE_MIRU_API_KEY and MOTTE_RADARR_API_KEY.
 envFrom:
   - secretRef:
       name: motte
-config: |
-  dry_run = true
-  miru_url = "http://miru:8080"
-  radarr_url = "http://radarr:7878"
+config:
+  dry_run: true
+  miru_url: http://miru:8080
+  radarr_url: http://radarr:7878
 rules:
-  old-movies.toml: |
-    [[rules]]
-    name = "old-movies"
-    scope = "movie"
-    action = "delete"
-    when = 'age >= duration("4320h") && idle >= duration("4320h")'
+  - name: old-movies
+    scope: movie
+    action: delete
+    when: >-
+      age >= duration("4320h") &&
+      idle >= duration("4320h")

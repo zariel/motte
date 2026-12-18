@@ -93,7 +93,7 @@ spec:
           configMap:
             name: {{ include "motte.name" . }}
             items:
-              {{- range $name, $_ := .Values.rules }}
+              {{- range $name, $_ := include "motte.ruleFiles" . | fromJson }}
               - key: {{ $name | quote }}
                 path: {{ $name | quote }}
               {{- end }}

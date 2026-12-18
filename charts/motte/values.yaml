@@ -5,10 +5,12 @@ image:
 imagePullSecrets: []
 env: []
 envFrom: []
-# TOML configuration is mounted as /etc/motte/motte.toml.
-config: ""
-# Map .toml filenames to rule file contents under /etc/motte/rules.d.
-rules: {}
+# Set Motte fields directly, e.g. {dry_run: true, miru_url: "http://miru:8080"}.
+# Supply credentials via env or envFrom. Raw TOML is also accepted.
+config: null
+# A list of rules, or a map of .toml filenames to lists or raw TOML.
+# Each rule needs name, scope, action and when. See examples/values.yaml.
+rules: null
 persistence:
   existingClaim: ""
 service:

@@ -1,0 +1,61 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "config": {
+      "description": "Motte settings, or raw TOML for advanced use. Supply secrets via env or envFrom.",
+      "type": ["object", "string", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "miru_url": { "type": "string" },
+        "radarr_url": { "type": "string" },
+        "sonarr_url": { "type": "string" },
+        "webhook_url": { "type": "string" },
+        "log_level": { "enum": ["debug", "info", "warn", "error"] },
+        "listen": { "type": "string" },
+        "interval": { "type": "string" },
+        "grace": { "type": "string" },
+        "state_file": { "type": "string" },
+        "rules_dir": { "type": "string" },
+        "dry_run": { "type": "boolean" }
+      }
+    },
+    "rules": {
+      "description": "Rules in rules.toml or grouped by filename. Each file accepts a list of rules or raw TOML.",
+      "oneOf": [
+        { "enum": [null, []] },
+        { "$ref": "#/definitions/ruleList" },
+        {
+          "type": "object",
+          "propertyNames": { "$ref": "#/definitions/ruleFile" },
+          "additionalProperties": {
+            "oneOf": [
+              { "$ref": "#/definitions/ruleList" },
+              { "type": "string", "minLength": 1 }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "definitions": {
+    "ruleFile": { "type": "string", "pattern": "^[a-zA-Z0-9_-][a-zA-Z0-9._-]*\\.toml$", "maxLength": 253 },
+    "ruleList": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "scope", "action", "when"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "scope": { "enum": ["movie", "show", "episode"] },
+          "action": { "enum": ["delete", "delete-file", "webhook"] },
+          "when": { "type": "string", "minLength": 1 },
+          "enabled": { "type": "boolean" },
+          "grace": { "type": "string" }
+        }
+      }
+    }
+  }
+}

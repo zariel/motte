@@ -33,6 +33,9 @@ jobs:
             printf '%s\n' "$unformatted"
             exit 1
           fi
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        with:
+          version: ${{ env.HELM_VERSION }}
       - name: Run Go tests
         run: |
           go vet ./...
@@ -45,9 +48,6 @@ jobs:
             -e MOTTE_CONFIG=/examples/motte.toml -e MOTTE_RULES_DIR=/examples/rules.d \
             -e MOTTE_MIRU_API_KEY=test -e MOTTE_SONARR_API_KEY=test -e MOTTE_RADARR_API_KEY=test \
             motte-ci:test -check
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
-        with:
-          version: ${{ env.HELM_VERSION }}
       - name: Lint chart
         run: helm lint --strict charts/motte -f examples/values.yaml
 

@@ -6,10 +6,22 @@ metadata:
   labels:
     {{- include "motte.labels" . | nindent 4 }}
 data:
-  {{- if .Values.config }}
-  config: {{ .Values.config | quote }}
+  {{- with .Values.config }}
+  {{- if kindIs "string" . }}
+  config: {{ . | quote }}
+  {{- else }}
+  config: |
+    {{- toToml . | trimSuffix "\n" | nindent 4 }}
   {{- end }}
-  {{- range $name, $content := .Values.rules }}
+  {{- end }}
+  {{- if .Values.rules }}
+  {{- range $name, $content := include "motte.ruleFiles" . | fromJson }}
+  {{- if kindIs "string" $content }}
   {{ $name | quote }}: {{ $content | quote }}
+  {{- else }}
+  {{ $name | quote }}: |
+    {{- dict "rules" $content | toToml | trimSuffix "\n" | nindent 4 }}
+  {{- end }}
+  {{- end }}
   {{- end }}
 {{- end }}

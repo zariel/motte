@@ -1,11 +1,54 @@
-# motte
+# Motte Helm chart
 
-This chart deploys one motte instance. Upgrades use the Recreate strategy to prevent overlapping cleanup workers during a normal rollout. Kubernetes cannot guarantee exclusive execution during a node partition, so avoid running multiple releases against the same media.
+The chart runs one worker and uses the Recreate strategy to avoid overlapping cleanup workers during upgrades. Avoid running multiple releases against the same media.
 
-Set `MOTTE_MIRU_URL` and `MOTTE_MIRU_API_KEY` through `env`. Movie rules also need `MOTTE_RADARR_URL` and `MOTTE_RADARR_API_KEY`. Show and episode rules need `MOTTE_SONARR_URL` and `MOTTE_SONARR_API_KEY`. Webhook rules need `MOTTE_WEBHOOK_URL`. Use `valueFrom.secretKeyRef` for API keys and other secrets. `envFrom` also accepts Kubernetes Secret and ConfigMap references. Motte defaults to dry run mode. Set `MOTTE_DRY_RUN` explicitly when changing that behavior.
+## Edit rules in YAML
+
+Set `config` to a mapping of [Motte settings](../../README.md#configuration). The chart serializes them to TOML and mounts the result at `/etc/motte/motte.toml`. Keep API keys and webhook tokens in a Secret. Pass them through `envFrom` or `env[].valueFrom.secretKeyRef`.
+
+```yaml
+envFrom:
+  - secretRef:
+      name: motte # MOTTE_MIRU_API_KEY and MOTTE_RADARR_API_KEY
+config:
+  dry_run: true
+  miru_url: http://miru:8080
+  radarr_url: http://radarr:7878
+  grace: 720h
+rules:
+  - name: old-movies
+    scope: movie
+    action: delete
+    when: >-
+      age >= duration("4320h") &&
+      idle >= duration("4320h")
+```
+
+A list creates `rules.toml`. To group rules into files under `/etc/motte/rules.d`, use filenames as keys. Each file accepts any number of rules with unique names. Quote a constant CEL expression such as `"true"` so YAML keeps it a string.
+
+```yaml
+rules:
+  movies.toml:
+    - name: watched
+      scope: movie
+      action: delete
+      when: 'size(watched_by) > 0 && watched_idle > duration("720h")'
+    - name: never-played
+      scope: movie
+      action: delete
+      enabled: false
+      grace: 1440h
+      when: 'plays == 0 && age > duration("4320h")'
+```
+
+The [values schema](values.schema.json) validates field names and types. Motte checks CEL expressions and scope/action combinations at startup. Show and episode rules need Sonarr credentials. Webhooks need a URL. Keep the HTTP listener on port 8080 and use the default rules directory with the chart mounts.
+
+### Raw TOML escape hatch
+
+Existing values still work. Pass literal TOML as the `config` string or as a filename’s value in `rules`. Raw and structured files can coexist. Values are never evaluated as Helm templates. Inline `[[rules]]` in the main file replace directory rules, and `MOTTE_RULES` overrides both sources with a JSON array.
+
+## Operations
 
 The state directory `/var/lib/motte` stores rule grace timers and webhook receipts. By default it uses an `emptyDir`, which survives a container restart but is lost when the pod is replaced. Set `persistence.existingClaim` to an existing writable persistent volume claim to preserve state across pod replacement. The volume must support access by group 65532. Losing state can restart the grace period and lose webhook receipts. Dry runs leave state untouched.
 
-Set `config` to TOML text to mount `/etc/motte/motte.toml`. Set `rules` to a map of `.toml` filenames to file contents to mount them under `/etc/motte/rules.d`. Each file can contain multiple `[[rules]]` entries. Rule names must be unique across the files. Inline rules in `config` replace the mounted directory rules. The `MOTTE_RULES` environment variable takes a JSON array of rule objects and overrides both sources. Changes to either configuration or rules restart the pod. Enable `monitoring.serviceMonitor.enabled` when the Prometheus Operator CRD is installed.
-
-The default image is `ghcr.io/zariel/motte:v<appVersion>`. Override `image.repository` or `image.tag` when needed.
+Enable `monitoring.serviceMonitor.enabled` when the Prometheus Operator CRD is installed. The default image is `ghcr.io/zariel/motte:v<appVersion>`. Override `image.repository` or `image.tag` when needed.

@@ -1,0 +1,238 @@
+package main
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v3"
+)
+
+type chartObject struct {
+	Kind     string `yaml:"kind"`
+	Metadata struct {
+		Name string `yaml:"name"`
+	} `yaml:"metadata"`
+	Data map[string]string `yaml:"data"`
+	Spec struct {
+		Template struct {
+			Spec struct {
+				Volumes []struct {
+					Name      string `yaml:"name"`
+					ConfigMap struct {
+						Name  string                       `yaml:"name"`
+						Items []struct{ Key, Path string } `yaml:"items"`
+					} `yaml:"configMap"`
+				} `yaml:"volumes"`
+				Containers []struct {
+					VolumeMounts []struct {
+						Name      string `yaml:"name"`
+						MountPath string `yaml:"mountPath"`
+						SubPath   string `yaml:"subPath"`
+					} `yaml:"volumeMounts"`
+				} `yaml:"containers"`
+			} `yaml:"spec"`
+		} `yaml:"template"`
+	} `yaml:"spec"`
+}
+
+func renderChart(t *testing.T, values string, wantError bool) []chartObject {
+	t.Helper()
+	helm, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm not installed")
+	}
+	cmd := exec.Command(helm, "template", "test", "../../charts/motte", "-f", "-")
+	cmd.Stdin = strings.NewReader(values)
+	output, err := cmd.CombinedOutput()
+	if wantError {
+		if err == nil {
+			t.Fatalf("accepted invalid values:\n%s", values)
+		}
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("helm: %v\n%s", err, output)
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(output))
+	var objects []chartObject
+	for {
+		var object chartObject
+		err := decoder.Decode(&object)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		objects = append(objects, object)
+	}
+	return objects
+}
+
+func loadChart(t *testing.T, objects []chartObject, external map[string]map[string]string) *service {
+	t.Helper()
+	sources := map[string]map[string]string{}
+	for name, data := range external {
+		sources[name] = data
+	}
+	var deployment chartObject
+	for _, o := range objects {
+		switch o.Kind {
+		case "ConfigMap":
+			if _, exists := sources[o.Metadata.Name]; exists {
+				t.Fatalf("duplicate ConfigMap %s", o.Metadata.Name)
+			}
+			sources[o.Metadata.Name] = o.Data
+		case "Deployment":
+			deployment = o
+		}
+	}
+	pod := deployment.Spec.Template.Spec
+	if len(pod.Containers) != 1 {
+		t.Fatal("expected one worker")
+	}
+	// Resolve the actual volume projections. Reading the rendered ConfigMap
+	// directly would miss wrong keys, paths or volume references.
+	volumes := map[string]map[string]string{}
+	for _, v := range pod.Volumes {
+		ref := v.ConfigMap
+		if ref.Name == "" {
+			continue
+		}
+		data, ok := sources[ref.Name]
+		if !ok {
+			t.Fatalf("missing ConfigMap %q", ref.Name)
+		}
+		files := data
+		if len(ref.Items) > 0 {
+			files = map[string]string{}
+			for _, item := range ref.Items {
+				value, ok := data[item.Key]
+				if !ok {
+					t.Fatalf("missing key %s", item.Key)
+				}
+				files[item.Path] = value
+			}
+		}
+		volumes[v.Name] = files
+	}
+
+	dir := configEnvironment(t, "")
+	t.Setenv("MOTTE_MIRU_API_KEY", "key")
+	t.Setenv("MOTTE_RADARR_API_KEY", "key")
+	for _, mount := range pod.Containers[0].VolumeMounts {
+		files := volumes[mount.Name]
+		switch mount.MountPath {
+		case "/etc/motte/motte.toml":
+			if err := os.WriteFile(os.Getenv("MOTTE_CONFIG"), []byte(files[mount.SubPath]), 0600); err != nil {
+				t.Fatal(err)
+			}
+		case "/etc/motte/rules.d":
+			for name, value := range files {
+				writeRuleFile(t, dir, name, value)
+			}
+		}
+	}
+
+	s, err := load()
+	if err != nil {
+		t.Fatalf("load rendered configuration: %v", err)
+	}
+	return s
+}
+
+const chartConfig = `miru_url: https://miru.example
+  radarr_url: https://radarr.example
+  dry_run: false`
+
+func TestChartRenderedConfiguration(t *testing.T) {
+	// Missing false values would silently turn dry run back on or enable
+	// a disabled rule. A malformed multiline expression must also fail here.
+	for _, tc := range []struct{ name, values, rule string }{
+		{"typed list", `config:
+  ` + chartConfig + `
+rules:
+  - name: typed
+    scope: movie
+    action: delete
+    when: |-
+      title == "Example" &&
+      monitored == false
+    enabled: true
+  - name: disabled
+    scope: movie
+    action: delete
+    when: "true"
+    enabled: false
+`, "typed"},
+		{"grouped", `config:
+  ` + chartConfig + `
+rules:
+  custom.toml:
+    - name: grouped
+      scope: movie
+      action: delete
+      when: 'title == "Example"'
+`, "grouped"},
+		{"raw", `config: |-
+  miru_url = "https://miru.example"
+  radarr_url = "https://radarr.example"
+  dry_run = false
+rules:
+  custom.toml: |-
+    [[rules]]
+    name = "raw"
+    scope = "movie"
+    action = "delete"
+    when = 'title == "Example"'
+`, "raw"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			objects := renderChart(t, tc.values, false)
+			if tc.name == "typed list" {
+				found := false
+				for _, o := range objects {
+					if o.Kind == "ConfigMap" {
+						_, found = o.Data["rules.toml"]
+					}
+				}
+				if !found {
+					t.Fatal("rules list not rendered as rules.toml")
+				}
+			}
+			s := loadChart(t, objects, nil)
+			if s.dryRun || len(s.rules["movie"]) != 1 || s.rules["movie"][0].name != tc.rule {
+				t.Fatalf("unexpected rules or dry run: %+v", s)
+			}
+			result, _, err := s.rules["movie"][0].program.Eval(map[string]any{"title": "Example", "monitored": false})
+			if err != nil || result.Value() != true {
+				t.Fatalf("CEL: %v, %v", result, err)
+			}
+			result, _, err = s.rules["movie"][0].program.Eval(map[string]any{"title": "Other", "monitored": false})
+			if err != nil || result.Value() != false {
+				t.Fatalf("unexpected match: %v, %v", result, err)
+			}
+			if tc.name == "typed list" {
+				result, _, err = s.rules["movie"][0].program.Eval(map[string]any{"title": "Example", "monitored": true})
+				if err != nil || result.Value() != false {
+					t.Fatalf("lost second CEL line: %v, %v", result, err)
+				}
+			}
+		})
+	}
+}
+
+func TestChartRejectsInvalidValues(t *testing.T) {
+	for _, values := range []string{
+		"rules: {a.toml: []}",
+		"rules: {bad.cel: 'true'}\n",
+		"config: {dry_run: 'false'}\n",
+		"rules: [{name: bad, scope: unknown, action: delete, when: 'true'}]\n",
+	} {
+		t.Run(values, func(t *testing.T) { renderChart(t, values, true) })
+	}
+}

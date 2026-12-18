@@ -67,7 +67,9 @@ func (a api) resolve(ctx context.Context, i item) ([]target, error) {
 	return m.Targets, nil
 }
 
-func (a api) active(ctx context.Context, targets []target) (bool, error) {
+type streamParents map[[2]string]string
+
+func (a api) active(ctx context.Context, targets []target, parents streamParents) (bool, error) {
 	var data struct {
 		TotalCount *int
 		Streams    []struct {
@@ -85,6 +87,8 @@ func (a api) active(ctx context.Context, targets []target) (bool, error) {
 		if stream.ServerID == "" || stream.Media.RatingKey == "" || stream.Media.MediaType == "" {
 			return false, fmt.Errorf("incomplete active stream")
 		}
+	}
+	for _, stream := range data.Streams {
 		for _, t := range targets {
 			if t.ServerID != stream.ServerID {
 				continue
@@ -93,14 +97,38 @@ func (a api) active(ctx context.Context, targets []target) (bool, error) {
 				return true, nil
 			}
 			if t.Kind == "show" && stream.Media.MediaType == "episode" {
-				// Unknown parentage cannot exclude playback of this show.
-				if stream.Media.GrandparentRatingKey == "" || stream.Media.GrandparentRatingKey == t.RatingKey {
+				parent := stream.Media.GrandparentRatingKey
+				if parent == "" {
+					parent = a.episodeParent(ctx, parents, stream.ServerID, stream.Media.RatingKey)
+				}
+				if parent == "" || parent == t.RatingKey {
 					return true, nil
 				}
 			}
 		}
 	}
 	return false, nil
+}
+
+func (a api) episodeParent(ctx context.Context, parents streamParents, serverID, ratingKey string) string {
+	key := [2]string{serverID, ratingKey}
+	if parent, cached := parents[key]; cached {
+		return parent
+	}
+
+	var details struct{ ServerID, RatingKey, MediaType, GrandparentRatingKey string }
+	err := a.get(ctx, mediaDetailsPath(serverID, ratingKey), &details)
+	// Unknown parentage protects all shows on this server for the rest of this scan.
+	if err != nil || details.ServerID != serverID || details.RatingKey != ratingKey || details.MediaType != "episode" {
+		parents[key] = ""
+	} else {
+		parents[key] = details.GrandparentRatingKey
+	}
+	return parents[key]
+}
+
+func mediaDetailsPath(serverID, ratingKey string) string {
+	return "/api/v1/media/" + url.PathEscape(ratingKey) + "?serverId=" + url.QueryEscape(serverID)
 }
 
 func (a api) requests(ctx context.Context, targets []target, viewers map[string]string) ([]string, time.Time, error) {
@@ -120,7 +148,7 @@ func (a api) requests(ctx context.Context, targets []target, viewers map[string]
 				}
 			}
 		}
-		path := "/api/v1/media/" + url.PathEscape(t.RatingKey) + "?serverId=" + url.QueryEscape(t.ServerID)
+		path := mediaDetailsPath(t.ServerID, t.RatingKey)
 		if err := a.get(ctx, path, &details); err != nil {
 			return nil, time.Time{}, err
 		}

@@ -39,7 +39,12 @@ func movieScan(t *testing.T, rules string, mux *http.ServeMux) *service {
 		}
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, body) })
 	}
-	server := httptest.NewServer(mux)
+	return scanService(t, rules, mux)
+}
+
+func scanService(t *testing.T, rules string, handler http.Handler) *service {
+	t.Helper()
+	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	configEnvironment(t, rules)
 	for _, name := range []string{"MIRU", "RADARR", "SONARR"} {

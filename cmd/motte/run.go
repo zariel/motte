@@ -17,7 +17,7 @@ func (s *service) manager(kind string) api {
 	return s.sonarr
 }
 
-func (s *service) evaluate(ctx context.Context, i item, viewers map[string]string, now time.Time) ([]rule, error) {
+func (s *service) evaluate(ctx context.Context, i item, viewers map[string]string, now time.Time, parents streamParents) ([]rule, error) {
 	targets, err := s.miru.resolve(ctx, i)
 	if err != nil {
 		return nil, err
@@ -71,7 +71,7 @@ func (s *service) evaluate(ctx context.Context, i item, viewers map[string]strin
 		matches = append(matches, r)
 	}
 	if len(matches) > 0 {
-		active, err := s.miru.active(ctx, targets)
+		active, err := s.miru.active(ctx, targets, parents)
 		if err != nil {
 			return nil, err
 		}
@@ -162,6 +162,7 @@ func (s *service) scan(ctx context.Context, clock func() time.Time) error {
 		return err
 	}
 
+	parents := make(streamParents)
 	failures := 0
 	for _, kind := range kinds {
 		items := inventories[kind]
@@ -170,7 +171,7 @@ func (s *service) scan(ctx context.Context, clock func() time.Time) error {
 				return err
 			}
 			now := clock().UTC()
-			matches, err := s.evaluate(ctx, i, viewers, now)
+			matches, err := s.evaluate(ctx, i, viewers, now, parents)
 			if err == nil {
 				err = s.apply(ctx, i, matches, previous, next, now)
 			}

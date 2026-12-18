@@ -76,7 +76,7 @@ action = "delete"
 when = 'has_availability || plays == 0'
 `, mux)
 			scope := scanScope{service: s, outcomes: make(map[string]int)}
-			matches, err := scope.evaluate(t.Context(), item{kind: "movie", providerID: 603}, time.Unix(864000, 0))
+			matches, err := scope.evaluate(t.Context(), &item{kind: "movie", providerID: 603}, time.Unix(864000, 0))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -121,7 +121,7 @@ action = "delete"
 when = 'requesters.size() == 0'
 `, mux)
 	scope := scanScope{service: s, outcomes: make(map[string]int)}
-	matches, err := scope.evaluate(t.Context(), item{kind: "movie", providerID: 603}, time.Unix(864000, 0))
+	matches, err := scope.evaluate(t.Context(), &item{kind: "movie", providerID: 603}, time.Unix(864000, 0))
 	if err != nil || len(matches) != 1 || matches[0].name != "independent" {
 		t.Fatalf("matches %v error %v", matches, err)
 	}
@@ -148,7 +148,7 @@ action = "delete"
 when = "!has_availability"
 `, mux)
 			scope := scanScope{service: s, outcomes: make(map[string]int)}
-			matches, err := scope.evaluate(t.Context(), item{kind: "movie", providerID: 603}, time.Now())
+			matches, err := scope.evaluate(t.Context(), &item{kind: "movie", providerID: 603}, time.Now())
 			if len(matches) != 0 {
 				t.Fatal("matched despite failed lookup")
 			}

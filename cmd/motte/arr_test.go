@@ -136,8 +136,10 @@ func TestDeleteShowChecksAllFiles(t *testing.T) {
 	for _, tt := range []struct {
 		name, file string
 		wantDelete bool
+		remapped   bool
 	}{
 		{name: "unchanged files in different order", file: first, wantDelete: true},
+		{name: "renumbered episode with unchanged files", file: first, remapped: true},
 		{name: "replaced older file", file: strings.Replace(first, `"id":22`, `"id":23`, 1)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -154,6 +156,8 @@ func TestDeleteShowChecksAllFiles(t *testing.T) {
 					fmt.Fprint(w, "["+show+"]")
 				case "/api/v3/series/2":
 					fmt.Fprint(w, show)
+				case "/api/v3/episode":
+					fmt.Fprint(w, `[{"seriesId":2,"episodeFileId":21,"seasonNumber":1,"episodeNumber":1},{"seriesId":2,"episodeFileId":22,"seasonNumber":1,"episodeNumber":2}]`)
 				case "/api/v3/episodefile":
 					if r.URL.Query().Get("seriesId") != "2" {
 						http.NotFound(w, r)
@@ -181,6 +185,10 @@ func TestDeleteShowChecksAllFiles(t *testing.T) {
 				t.Fatalf("unexpected show candidate %+v", i)
 			}
 
+			i.episodes = map[episodeNumber]int{{1, 1}: 21, {1, 2}: 22}
+			if tt.remapped {
+				i.episodes = map[episodeNumber]int{{1, 1}: 22, {1, 2}: 21}
+			}
 			err = a.remove(t.Context(), i, "delete")
 			if !tt.wantDelete {
 				if err == nil || len(writes) != 0 {

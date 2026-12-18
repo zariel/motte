@@ -47,7 +47,7 @@ func TestShowEndedRules(t *testing.T) {
 				t.Fatal(err)
 			}
 			s := scanScope{service: &service{miru: a, rules: rules}, parents: make(streamParents), outcomes: map[string]int{}}
-			matches, err := s.evaluate(t.Context(), i, time.Now())
+			matches, err := s.evaluate(t.Context(), &i, time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -20,6 +20,7 @@ type rule struct {
 	requests     bool
 	ended        bool
 	availability bool
+	completed    bool
 }
 
 func compile(configs []ruleConfig, defaultGrace time.Duration) (map[string][]rule, error) {
@@ -38,7 +39,7 @@ func compile(configs []ruleConfig, defaultGrace time.Duration) (map[string][]rul
 		return nil, err
 	}
 
-	showEnv, err := env.Extend(cel.Variable("ended", cel.BoolType))
+	showEnv, err := env.Extend(cel.Variable("ended", cel.BoolType), cel.Variable("completed_by", stringsType))
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +97,9 @@ func compile(configs []ruleConfig, defaultGrace time.Duration) (map[string][]rul
 		for _, ref := range ast.NativeRep().ReferenceMap() {
 			if ref.Name == "available_age" || ref.Name == "has_availability" {
 				r.availability = true
+			}
+			if ref.Name == "completed_by" {
+				r.completed = true
 			}
 			if ref.Name == "ended" {
 				r.ended = true

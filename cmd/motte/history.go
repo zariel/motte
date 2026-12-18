@@ -9,10 +9,11 @@ import (
 )
 
 type play struct {
-	viewer    string
-	key, show string
-	stopped   time.Time
-	watched   bool
+	viewer          string
+	key, show       string
+	stopped         time.Time
+	watched         bool
+	season, episode *int
 }
 
 func (a api) viewers(ctx context.Context) (map[string]string, error) {
@@ -195,6 +196,7 @@ func (a api) historyBatch(ctx context.Context, serverID string, keys []string, v
 			Items *[]struct {
 				ID                              string `json:"id"`
 				GrandparentRatingKey, MediaType string
+				ParentIndex, MediaIndex         *int
 				ServerID                        string `json:"serverId"`
 				RatingKey                       string `json:"ratingKey"`
 				UserID                          string `json:"userId"`
@@ -231,7 +233,11 @@ func (a api) historyBatch(ctx context.Context, serverID string, keys []string, v
 			if canonical, ok := viewers[viewer]; ok {
 				viewer = canonical
 			}
-			plays = append(plays, play{viewer: viewer, key: item.RatingKey, show: item.GrandparentRatingKey, stopped: time.UnixMilli(*item.Stopped), watched: *item.Watched})
+			p := play{viewer: viewer, key: item.RatingKey, show: item.GrandparentRatingKey, stopped: time.UnixMilli(*item.Stopped), watched: *item.Watched}
+			if item.MediaType == "episode" {
+				p.season, p.episode = item.ParentIndex, item.MediaIndex
+			}
+			plays = append(plays, p)
 		}
 		if len(plays) > *total {
 			return nil, fmt.Errorf("history exceeds total")

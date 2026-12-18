@@ -34,7 +34,7 @@ action="delete"
 when='`+tc.condition+`'
 `, mux)
 			scope := scanScope{service: s, outcomes: make(map[string]int)}
-			matches, err := scope.evaluate(t.Context(), item{kind: "movie", providerID: 603, added: time.Unix(1, 0)}, time.Unix(100, 0))
+			matches, err := scope.evaluate(t.Context(), &item{kind: "movie", providerID: 603, added: time.Unix(1, 0)}, time.Unix(100, 0))
 			if err != nil || len(matches) != 1 {
 				t.Fatalf("matches %v error %v", matches, err)
 			}

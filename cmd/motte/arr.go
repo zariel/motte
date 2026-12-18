@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -20,6 +21,7 @@ type item struct {
 	monitored              bool
 	ended                  *bool
 	files                  []arrFile
+	episodes               map[episodeNumber]int
 }
 
 type arrFile struct {
@@ -127,11 +129,19 @@ type arrEpisode struct {
 	EpisodeFileID int      `json:"episodeFileId"`
 	EpisodeFile   *arrFile `json:"episodeFile"`
 	Monitored     bool     `json:"monitored"`
+	SeasonNumber  *int     `json:"seasonNumber"`
+	EpisodeNumber *int     `json:"episodeNumber"`
 }
 
 func (e arrEpisode) candidate() item {
 	return item{kind: "episode", title: e.Title, path: e.EpisodeFile.Path, id: e.ID, fileID: e.EpisodeFile.ID,
 		providerID: e.TVDBID, added: e.EpisodeFile.DateAdded, size: e.EpisodeFile.Size, monitored: e.Monitored}
+}
+
+func (a api) seriesEpisodes(ctx context.Context, id int) ([]arrEpisode, error) {
+	var episodes []arrEpisode
+	err := a.get(ctx, fmt.Sprintf("/api/v3/episode?seriesId=%d&includeEpisodeFile=true", id), &episodes)
+	return episodes, err
 }
 
 func (a api) episodes(ctx context.Context) ([]item, error) {
@@ -145,8 +155,8 @@ func (a api) episodes(ctx context.Context) ([]item, error) {
 		if show.ID <= 0 {
 			continue
 		}
-		var episodes []arrEpisode
-		if err := a.get(ctx, fmt.Sprintf("/api/v3/episode?seriesId=%d&includeEpisodeFile=true", show.ID), &episodes); err != nil {
+		episodes, err := a.seriesEpisodes(ctx, show.ID)
+		if err != nil {
 			return nil, fmt.Errorf("list episodes for series %d: %w", show.ID, err)
 		}
 
@@ -233,6 +243,15 @@ func (a api) remove(ctx context.Context, i item, action string) error {
 			return a.ID == b.ID && a.Path == b.Path && a.Size == b.Size && a.DateAdded.Equal(b.DateAdded)
 		}) {
 			return fmt.Errorf("show %d files changed since inventory", i.id)
+		}
+		if i.episodes != nil {
+			episodes, err := a.episodeFiles(ctx, current)
+			if err != nil {
+				return err
+			}
+			if !maps.Equal(episodes, i.episodes) {
+				return fmt.Errorf("show %d episode assignments changed since evaluation", i.id)
+			}
 		}
 		deletePath = path + "?deleteFiles=true&addImportListExclusion=true"
 	default:

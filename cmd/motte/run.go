@@ -40,13 +40,13 @@ func (s *scanScope) skip(i item, reason string, attrs ...any) {
 	i.logger().With("reason", reason).Debug("skipped", attrs...)
 }
 
-func (s *scanScope) evaluate(ctx context.Context, i item, now time.Time) ([]rule, error) {
-	targets, err := s.miru.resolve(ctx, i)
+func (s *scanScope) evaluate(ctx context.Context, i *item, now time.Time) ([]rule, error) {
+	targets, err := s.miru.resolve(ctx, *i)
 	if err != nil {
 		return nil, err
 	}
 	if len(targets) == 0 {
-		s.skip(i, "unresolved")
+		s.skip(*i, "unresolved")
 		return nil, nil
 	}
 
@@ -59,7 +59,7 @@ func (s *scanScope) evaluate(ctx context.Context, i item, now time.Time) ([]rule
 	var deletion rule
 	for _, r := range s.rules[i.kind] {
 		if r.ended && i.ended == nil {
-			s.skip(i, "unknown_status", "rule", r.name)
+			s.skip(*i, "unknown_status", "rule", r.name)
 			continue
 		}
 		if r.requests || r.availability {
@@ -68,7 +68,7 @@ func (s *scanScope) evaluate(ctx context.Context, i item, now time.Time) ([]rule
 				// A live key that disappeared between resolution and lookup
 				// invalidates the item, including any earlier rule matches.
 				if errors.Is(err, statusError(http.StatusNotFound)) {
-					s.record(i, "missing_target")
+					s.record(*i, "missing_target")
 					i.logger().Warn("Miru could not find a resolved target", "reason", "missing_target")
 					return nil, nil
 				}
@@ -86,8 +86,18 @@ func (s *scanScope) evaluate(ctx context.Context, i item, now time.Time) ([]rule
 				facts["available_age"] = age
 			}
 			if r.requests && len(facts["requesters"].([]string)) == 0 {
-				s.skip(i, "no_request_identity", "rule", r.name)
+				s.skip(*i, "no_request_identity", "rule", r.name)
 				continue
+			}
+		}
+		if _, known := facts["completed_by"]; r.completed && !known {
+			i.episodes, err = s.sonarr.episodeFiles(ctx, *i)
+			if err != nil {
+				return nil, err
+			}
+			facts["completed_by"], err = completedBy(i.episodes, plays)
+			if err != nil {
+				return nil, err
 			}
 		}
 		result, _, err := r.program.ContextEval(ctx, facts)
@@ -99,7 +109,7 @@ func (s *scanScope) evaluate(ctx context.Context, i item, now time.Time) ([]rule
 		}
 		if r.action != "webhook" {
 			if deletion.action != "" && deletion.action != r.action {
-				s.record(i, "conflict")
+				s.record(*i, "conflict")
 				i.logger().Warn("conflicting delete actions", "reason", "conflict", "rule", deletion.name, "other_rule", r.name)
 				return nil, nil
 			}
@@ -113,7 +123,7 @@ func (s *scanScope) evaluate(ctx context.Context, i item, now time.Time) ([]rule
 			return nil, err
 		}
 		if active {
-			s.skip(i, "active")
+			s.skip(*i, "active")
 			return nil, nil
 		}
 	}
@@ -222,7 +232,7 @@ func (s *service) scan(ctx context.Context, clock func() time.Time) error {
 				return err
 			}
 			now := clock().UTC()
-			matches, err := scope.evaluate(ctx, i, now)
+			matches, err := scope.evaluate(ctx, &i, now)
 			if err == nil {
 				err = scope.apply(ctx, i, matches, previous, next, now)
 			}

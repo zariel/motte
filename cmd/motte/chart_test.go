@@ -14,11 +14,15 @@ import (
 type chartObject struct {
 	Kind     string `yaml:"kind"`
 	Metadata struct {
-		Name string `yaml:"name"`
+		Name        string            `yaml:"name"`
+		Annotations map[string]string `yaml:"annotations"`
 	} `yaml:"metadata"`
 	Data map[string]string `yaml:"data"`
 	Spec struct {
 		Template struct {
+			Metadata struct {
+				Annotations map[string]string `yaml:"annotations"`
+			} `yaml:"metadata"`
 			Spec struct {
 				Automount *bool `yaml:"automountServiceAccountToken"`
 				Volumes   []struct {
@@ -234,6 +238,8 @@ func TestChartRejectsInvalidValues(t *testing.T) {
 		"existingConfigMap: {name: shared}\nexistingRulesConfigMap: {name: shared, keys: [motte.toml]}",
 		"existingConfigMap: {name: test-motte}\nrules: {a.toml: raw}",
 		"rules: {a.toml: []}",
+		"podAnnotations: {checksum/config: override}",
+		"deploymentAnnotations: {reloader.stakater.com/auto: true}",
 		"rules: {bad.cel: 'true'}\n",
 		"config: {dry_run: 'false'}\n",
 		"existingConfigMap: {name: shared}\nexistingRulesConfigMap: {name: shared}\n",
@@ -292,5 +298,34 @@ func TestChartServiceAccountToken(t *testing.T) {
 		if got == nil || *got != want {
 			t.Errorf("expected explicit automountServiceAccountToken=%t for %s", want, values)
 		}
+	}
+}
+
+func TestChartAnnotations(t *testing.T) {
+	// Reloader watches the Deployment. Pod metadata must coexist with the
+	// generated checksum so changing settings still rolls the worker.
+	const values = `deploymentAnnotations:
+  reloader.stakater.com/auto: "true"
+podAnnotations:
+  example.org/pod: "worker"
+`
+	var previous string
+	for _, config := range []string{"", "config: {dry_run: true}", "config: {dry_run: false}"} {
+		var deployment, pod map[string]string
+		for _, o := range renderChart(t, values+config, false) {
+			if o.Kind == "Deployment" {
+				deployment = o.Metadata.Annotations
+				pod = o.Spec.Template.Metadata.Annotations
+			}
+		}
+		const reloader = "reloader.stakater.com/auto"
+		if deployment[reloader] != "true" || pod[reloader] != "" || pod["example.org/pod"] != "worker" || deployment["example.org/pod"] != "" {
+			t.Fatalf("unexpected deployment %v or pod %v annotations", deployment, pod)
+		}
+		checksum := pod["checksum/config"]
+		if config != "" && (checksum == "" || checksum == previous) {
+			t.Fatalf("configuration change did not update checksum for %q", config)
+		}
+		previous = checksum
 	}
 }

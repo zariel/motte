@@ -24,6 +24,10 @@ metadata:
   name: {{ include "motte.name" . }}
   labels:
     {{- include "motte.labels" . | nindent 4 }}
+  {{- with .Values.deploymentAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   replicas: 1
   # Avoid overlapping cleanup workers during upgrades.
@@ -36,9 +40,14 @@ spec:
     metadata:
       labels:
         {{- include "motte.selectorLabels" . | nindent 8 }}
-      {{- if or .Values.config .Values.rules }}
+      {{- if or .Values.config .Values.rules .Values.podAnnotations }}
       annotations:
+        {{- if or .Values.config .Values.rules }}
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- end }}
     spec:
       automountServiceAccountToken: {{ .Values.serviceAccount.automount }}

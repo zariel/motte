@@ -2,6 +2,11 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
+    "deploymentAnnotations": { "$ref": "#/definitions/annotations" },
+    "podAnnotations": {
+      "allOf": [{ "$ref": "#/definitions/annotations" }],
+      "not": { "required": ["checksum/config"] }
+    },
     "serviceAccount": {
       "type": "object",
       "additionalProperties": false,
@@ -70,6 +75,10 @@
     }
   },
   "definitions": {
+    "annotations": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
     "mapName": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", "maxLength": 253 },
     "ruleFile": { "type": "string", "pattern": "^[a-zA-Z0-9_-][a-zA-Z0-9._-]*\\.toml$", "maxLength": 253 },
     "ruleList": {

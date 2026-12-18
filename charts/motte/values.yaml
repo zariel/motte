@@ -6,6 +6,10 @@ imagePullSecrets: []
 serviceAccount:
   # Motte does not use the Kubernetes API.
   automount: false
+# Annotations on the Deployment, e.g. reloader.stakater.com/auto: "true".
+deploymentAnnotations: {}
+# Annotations on the pod template. The chart owns checksum/config.
+podAnnotations: {}
 env: []
 envFrom: []
 # Set Motte fields directly, e.g. {dry_run: true, miru_url: "http://miru:8080"}.

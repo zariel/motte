@@ -68,6 +68,13 @@ Existing values still work. Pass literal TOML as the `config` string or as a fil
 
 Motte has no Kubernetes API dependency. Pods default to `serviceAccount.automount: false` and run as a non-root user with a read-only root filesystem.
 
+Use `deploymentAnnotations` for controllers that watch Deployments and `podAnnotations` for metadata on each pod. Quote annotation values as strings. The chart reserves the pod annotation `checksum/config` to trigger rollouts.
+
+```yaml
+deploymentAnnotations:
+  reloader.stakater.com/auto: "true"
+```
+
 The state directory `/var/lib/motte` stores rule grace timers and webhook receipts. By default it uses an `emptyDir`, which survives a container restart but is lost when the pod is replaced. Set `persistence.existingClaim` to an existing writable persistent volume claim to preserve state across pod replacement. The volume must support access by group 65532. Losing state can restart the grace period and lose webhook receipts. Dry runs leave state untouched.
 
 Enable `monitoring.serviceMonitor.enabled` when the Prometheus Operator CRD is installed. The default image is `ghcr.io/zariel/motte:v<appVersion>`. Override `image.repository` or `image.tag` when needed.

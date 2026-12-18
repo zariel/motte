@@ -2,6 +2,15 @@
 
 The chart runs one worker and uses the Recreate strategy to avoid overlapping cleanup workers during upgrades. Avoid running multiple releases against the same media.
 
+## Upgrade from 0.3.x with Flux
+
+When the chart and HelmRelease values change together, Flux can render the new values with the previous OCI artifact. Chart 0.3.x serializes structured values as invalid TOML. Migrate in two reconciliations.
+
+1. Update the OCIRepository to 0.4.0 or later. Keep the existing TOML values and any security patches. Wait for the HelmRelease to report a successful upgrade with the new chart version.
+2. Switch to YAML or existing ConfigMaps. Move Deployment annotations to `deploymentAnnotations` and remove any patch that sets `automountServiceAccountToken: false`. Check the new pod before enabling live actions.
+
+Motte includes the exact CEL text in the grace timer and webhook receipt keys. Preserve whitespace in `when` when migrating a live rule to keep its state.
+
 ## Edit rules in YAML
 
 Set `config` to a mapping of [Motte settings](../../README.md#configuration). The chart serializes them to TOML and mounts the result at `/etc/motte/motte.toml`. Keep API keys and webhook tokens in a Secret. Pass them through `envFrom` or `env[].valueFrom.secretKeyRef`.

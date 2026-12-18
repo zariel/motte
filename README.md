@@ -49,6 +49,7 @@ File-only actions leave monitoring to Radarr or Sonarr, which may download repla
 | `ended` | Show rules only. Sonarr’s ended flag. A missing flag skips rules that need it. |
 | `plays`, `idle` | Count of playback history records, including partial plays, and time since the latest stop. With zero plays, idle equals age. |
 | `viewers`, `watched_by` | Distinct Miru viewer IDs with any play and with at least one play marked watched, respectively. For shows, one watched episode qualifies. |
+| `has_availability`, `available_age` | Time since the latest Seerr availability reported by Miru across live copies. Miru may substitute the media update time when the download time is missing. If any request lacks a usable timestamp, availability status or identity, these return false and zero. |
 | `requesters`, `request_age` | Distinct requester IDs and time since the latest request reported by Miru. Rules referencing either require matched requesters on every available target. All reported request statuses count. |
 
 This rule matches if at least two people have watched an episode, the file is at least 90 days old and nobody has played it for 90 days.

@@ -64,16 +64,23 @@ func (s *scanScope) evaluate(ctx context.Context, i item, now time.Time) ([]rule
 			s.skip(i, "unknown_status", "rule", r.name)
 			continue
 		}
-		if r.requests {
+		if r.requests || r.availability {
 			if _, ok := facts["requesters"]; !ok {
-				ids, latest, err := s.miru.requests(ctx, targets, s.viewers)
+				info, err := s.miru.requests(ctx, targets, s.viewers)
 				if err != nil {
 					return nil, err
 				}
-				facts["requesters"] = ids
-				facts["request_age"] = now.Sub(latest)
+				facts["requesters"] = info.ids
+				facts["request_age"] = now.Sub(info.requested)
+				known := !info.available.IsZero() && !info.available.After(now)
+				var age time.Duration
+				if known {
+					age = now.Sub(info.available)
+				}
+				facts["has_availability"] = known
+				facts["available_age"] = age
 			}
-			if len(facts["requesters"].([]string)) == 0 {
+			if r.requests && len(facts["requesters"].([]string)) == 0 {
 				s.skip(i, "no_request_identity", "rule", r.name)
 				continue
 			}

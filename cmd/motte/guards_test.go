@@ -55,9 +55,9 @@ func TestRequestsMergeAvailableTargets(t *testing.T) {
 	defer server.Close()
 	targets := []target{{ServerID: "b", RatingKey: "two", Available: true, Kind: "movie"}, {ServerID: "a", RatingKey: "one", Available: true, Kind: "movie"}, {ServerID: "c", RatingKey: "archived", Kind: "movie"}}
 	for range 2 {
-		ids, latest, err := (api{server.URL, "key"}).requests(t.Context(), targets, map[string]string{"raw": "canonical"})
-		if err != nil || strings.Join(ids, ",") != "canonical,second" || !latest.Equal(time.Unix(3, 0)) {
-			t.Fatalf("ids %v latest %v error %v", ids, latest, err)
+		info, err := (api{server.URL, "key"}).requests(t.Context(), targets, map[string]string{"raw": "canonical"})
+		if err != nil || strings.Join(info.ids, ",") != "canonical,second" || !info.requested.Equal(time.Unix(3, 0)) {
+			t.Fatalf("ids %v latest %v error %v", info.ids, info.requested, err)
 		}
 		targets[0], targets[1] = targets[1], targets[0]
 	}

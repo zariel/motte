@@ -19,6 +19,7 @@ type rule struct {
 	program      cel.Program
 	requests     bool
 	ended        bool
+	availability bool
 }
 
 func compile(configs []ruleConfig, defaultGrace time.Duration) (map[string][]rule, error) {
@@ -31,7 +32,8 @@ func compile(configs []ruleConfig, defaultGrace time.Duration) (map[string][]rul
 		cel.Variable("age", cel.DurationType), cel.Variable("size_bytes", cel.IntType), cel.Variable("monitored", cel.BoolType),
 		cel.Variable("plays", cel.IntType), cel.Variable("idle", cel.DurationType),
 		cel.Variable("viewers", stringsType), cel.Variable("watched_by", stringsType),
-		cel.Variable("requesters", stringsType), cel.Variable("request_age", cel.DurationType))
+		cel.Variable("requesters", stringsType), cel.Variable("request_age", cel.DurationType),
+		cel.Variable("available_age", cel.DurationType), cel.Variable("has_availability", cel.BoolType))
 	if err != nil {
 		return nil, err
 	}
@@ -92,6 +94,9 @@ func compile(configs []ruleConfig, defaultGrace time.Duration) (map[string][]rul
 		// An action change must not inherit another action's grace timer or receipt.
 		r := rule{name: name, action: action, grace: grace, hash: sha256.Sum256([]byte(action + "\x00" + cfg.When)), program: prg}
 		for _, ref := range ast.NativeRep().ReferenceMap() {
+			if ref.Name == "available_age" || ref.Name == "has_availability" {
+				r.availability = true
+			}
 			if ref.Name == "ended" {
 				r.ended = true
 			}

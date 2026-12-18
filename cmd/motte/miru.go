@@ -155,9 +155,16 @@ func mediaDetailsPath(serverID, ratingKey string) string {
 	return "/api/v1/media/" + url.PathEscape(ratingKey) + "?serverId=" + url.QueryEscape(serverID)
 }
 
-func (a api) requests(ctx context.Context, targets []target, viewers map[string]string) ([]string, time.Time, error) {
+type requestInfo struct {
+	ids       []string
+	requested time.Time
+	available time.Time
+}
+
+func (a api) requests(ctx context.Context, targets []target, viewers map[string]string) (requestInfo, error) {
 	ids := map[string]bool{}
-	var latest time.Time
+	var info requestInfo
+	allAvailable := true
 	for _, t := range targets {
 		if !t.Available {
 			continue
@@ -166,33 +173,44 @@ func (a api) requests(ctx context.Context, targets []target, viewers map[string]
 			ServerID, RatingKey, MediaType string
 			Seerr                          struct {
 				Requests []struct {
-					RequesterMatched          bool
-					MiruUserID, MiruAccountID string
-					RequestedAtMs             int64
+					RequesterMatched             bool
+					MiruUserID, MiruAccountID    string
+					RequestedAtMs, AvailableAtMs int64
+					MediaStatus                  string
 				}
 			}
 		}
 		path := mediaDetailsPath(t.ServerID, t.RatingKey)
 		if err := a.get(ctx, path, &details); err != nil {
-			return nil, time.Time{}, err
+			return requestInfo{}, err
 		}
 		if details.ServerID != t.ServerID || details.RatingKey != t.RatingKey || details.MediaType != t.Kind {
-			return nil, time.Time{}, fmt.Errorf("wrong media details")
+			return requestInfo{}, fmt.Errorf("wrong media details")
 		}
 		// Missing request provenance cannot justify a negative requester test.
 		if len(details.Seerr.Requests) == 0 {
-			return nil, time.Time{}, nil
+			return requestInfo{}, nil
 		}
 		for _, r := range details.Seerr.Requests {
 			id := cmp.Or(r.MiruAccountID, viewers[r.MiruUserID], r.MiruUserID)
 			if !r.RequesterMatched || id == "" || r.RequestedAtMs <= 0 {
-				return nil, time.Time{}, nil
+				return requestInfo{}, nil
 			}
 			ids[id] = true
-			if at := time.UnixMilli(r.RequestedAtMs); at.After(latest) {
-				latest = at
+			if at := time.UnixMilli(r.RequestedAtMs); at.After(info.requested) {
+				info.requested = at
+			}
+			if r.AvailableAtMs <= 0 || (r.MediaStatus != "available" && r.MediaStatus != "partially_available") {
+				allAvailable = false
+			} else if at := time.UnixMilli(r.AvailableAtMs); at.After(info.available) {
+				info.available = at
 			}
 		}
 	}
-	return slices.Sorted(maps.Keys(ids)), latest, nil
+	info.ids = slices.Sorted(maps.Keys(ids))
+	// An incomplete set of availability timestamps cannot establish the latest one.
+	if !allAvailable {
+		info.available = time.Time{}
+	}
+	return info, nil
 }

@@ -13,6 +13,8 @@ import (
 type item struct {
 	kind, title, path      string
 	id, fileID, providerID int
+	showTMDBID             int
+	showIMDBID             string
 	added                  time.Time
 	size                   int64
 	monitored              bool
@@ -60,6 +62,8 @@ func (a api) movies(ctx context.Context) ([]item, error) {
 type arrSeries struct {
 	ID        int    `json:"id"`
 	TVDBID    int    `json:"tvdbId"`
+	TMDBID    int    `json:"tmdbId"`
+	IMDBID    string `json:"imdbId"`
 	Title     string `json:"title"`
 	Path      string `json:"path"`
 	Monitored bool   `json:"monitored"`
@@ -72,7 +76,8 @@ func (a api) series(ctx context.Context) ([]arrSeries, error) {
 }
 
 func (a api) showCandidate(ctx context.Context, show arrSeries) (item, error) {
-	i := item{kind: "show", title: show.Title, path: show.Path, id: show.ID, providerID: show.TVDBID, monitored: show.Monitored}
+	i := item{kind: "show", title: show.Title, path: show.Path, id: show.ID, providerID: show.TVDBID,
+		showTMDBID: show.TMDBID, showIMDBID: show.IMDBID, monitored: show.Monitored}
 	if err := a.get(ctx, fmt.Sprintf("/api/v3/episodefile?seriesId=%d", show.ID), &i.files); err != nil {
 		return item{}, err
 	}
@@ -211,7 +216,7 @@ func (a api) remove(ctx context.Context, i item, action string) error {
 		if err := a.get(ctx, path, &show); err != nil {
 			return err
 		}
-		if show.ID != i.id || show.TVDBID != i.providerID {
+		if show.ID != i.id || show.TVDBID != i.providerID || show.TMDBID != i.showTMDBID || show.IMDBID != i.showIMDBID {
 			return fmt.Errorf("show %d changed identity since inventory", i.id)
 		}
 		var err error

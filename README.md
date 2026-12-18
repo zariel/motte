@@ -64,7 +64,7 @@ Miru owns account links. Motte uses the canonical account ID for linked profiles
 
 ### What protects a title
 
-Motte inventories only the managers required by the rules, including for webhooks. It resolves each provider ID and media type through Miru, then reads every page of history for each returned server and rating key. Missing or ambiguous matches are skipped. The scan depends on Miru's sync coverage, history retention and API visibility. A server or item absent from Miru cannot contribute plays.
+Motte inventories only the managers required by the rules, including for webhooks. It resolves each provider ID and media type through Miru, then reads every page of history for each returned server and rating key. For shows, Motte looks up Sonarr’s TVDB ID and any TMDB and IMDb IDs. At least one must resolve, and all matches must agree on the server keys and their availability. Rules, webhooks and grace timers always use the show’s TVDB ID. Missing or ambiguous matches are skipped. The scan depends on Miru's sync coverage, history retention and API visibility. A server or item absent from Miru cannot contribute plays.
 
 For shows, Motte enumerates current episodes and queries their exact keys in batches to avoid [a show filter limit](https://github.com/hononeko/miru/issues/496). It refuses empty, unavailable or capped lists of 5,000 children. Plays of episodes absent from the current list may be missing. An active stream blocks the matching item. When an episode stream lacks a show key, Motte checks the episode’s details once per server and episode per scan. If the parent is still unknown, the stream blocks all shows on that server.
 

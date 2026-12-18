@@ -27,44 +27,68 @@ func (i item) guid() string {
 }
 
 func (a api) resolve(ctx context.Context, i item) ([]target, error) {
-	var data struct {
-		GUID    string
-		Matches []struct {
-			MediaType string
-			Available bool
-			Targets   []target
+	// Miru may index a show only under its primary provider. The TVDB
+	// identifier remains canonical for rules, receipts and grace timers.
+	guids := []string{i.guid()}
+	if i.kind == "show" {
+		if i.showTMDBID > 0 {
+			guids = append(guids, "tmdb://"+strconv.Itoa(i.showTMDBID))
+		}
+		if i.showIMDBID != "" {
+			guids = append(guids, "imdb://"+i.showIMDBID)
 		}
 	}
-	q := url.Values{"guid": {i.guid()}, "mediaType": {i.kind}}
-	if err := a.get(ctx, "/api/v1/media/resolve?"+q.Encode(), &data); err != nil {
-		return nil, err
-	}
-	if data.GUID != i.guid() || data.Matches == nil {
-		return nil, fmt.Errorf("invalid resolution for %s", i.guid())
-	}
-	if len(data.Matches) != 1 {
-		return nil, nil
-	}
-	m := data.Matches[0]
-	if m.MediaType != i.kind || !m.Available {
-		return nil, nil
-	}
-	seen := map[[2]string]bool{}
-	live := false
-	for n, t := range m.Targets {
-		k := [2]string{t.ServerID, t.RatingKey}
-		if t.ServerID == "" || t.RatingKey == "" || seen[k] {
-			return nil, fmt.Errorf("invalid Miru target for %s", i.guid())
+
+	var targets []target
+	var availability map[[2]string]bool
+	for _, guid := range guids {
+		var data struct {
+			GUID    string
+			Matches []struct {
+				MediaType string
+				Available bool
+				Targets   []target
+			}
 		}
-		seen[k] = true
-		live = live || t.Available
-		m.Targets[n].Kind = i.kind
-	}
-	if !live {
-		return nil, nil
+		q := url.Values{"guid": {guid}, "mediaType": {i.kind}}
+		if err := a.get(ctx, "/api/v1/media/resolve?"+q.Encode(), &data); err != nil {
+			return nil, err
+		}
+		if data.GUID != guid || data.Matches == nil {
+			return nil, fmt.Errorf("invalid resolution for %s", guid)
+		}
+		if len(data.Matches) == 0 {
+			continue
+		}
+		if len(data.Matches) != 1 {
+			return nil, nil
+		}
+		m := data.Matches[0]
+		if m.MediaType != i.kind || !m.Available {
+			return nil, nil
+		}
+		seen := map[[2]string]bool{}
+		live := false
+		for n, t := range m.Targets {
+			k := [2]string{t.ServerID, t.RatingKey}
+			if _, duplicate := seen[k]; t.ServerID == "" || t.RatingKey == "" || duplicate {
+				return nil, fmt.Errorf("invalid Miru target for %s", guid)
+			}
+			seen[k] = t.Available
+			live = live || t.Available
+			m.Targets[n].Kind = i.kind
+		}
+		if !live {
+			return nil, nil
+		}
+		if availability != nil && !maps.Equal(availability, seen) {
+			return nil, nil
+		}
+		availability = seen
+		targets = m.Targets
 	}
 	// Include archived copies so removing a server does not erase past plays.
-	return m.Targets, nil
+	return targets, nil
 }
 
 type streamParents map[[2]string]string

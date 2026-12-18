@@ -20,7 +20,8 @@ type chartObject struct {
 	Spec struct {
 		Template struct {
 			Spec struct {
-				Volumes []struct {
+				Automount *bool `yaml:"automountServiceAccountToken"`
+				Volumes   []struct {
 					Name      string `yaml:"name"`
 					ConfigMap struct {
 						Name  string                       `yaml:"name"`
@@ -276,5 +277,20 @@ rules:
 				t.Fatalf("unexpected config: %+v", s)
 			}
 		})
+	}
+}
+
+func TestChartServiceAccountToken(t *testing.T) {
+	// Omitting the field would allow Kubernetes to mount a token by default.
+	for values, want := range map[string]bool{"{}": false, "serviceAccount: {automount: true}": true} {
+		var got *bool
+		for _, o := range renderChart(t, values, false) {
+			if o.Kind == "Deployment" {
+				got = o.Spec.Template.Spec.Automount
+			}
+		}
+		if got == nil || *got != want {
+			t.Errorf("expected explicit automountServiceAccountToken=%t for %s", want, values)
+		}
 	}
 }

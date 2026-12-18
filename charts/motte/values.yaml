@@ -3,6 +3,9 @@ image:
   tag: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: []
+serviceAccount:
+  # Motte does not use the Kubernetes API.
+  automount: false
 env: []
 envFrom: []
 # Set Motte fields directly, e.g. {dry_run: true, miru_url: "http://miru:8080"}.

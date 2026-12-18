@@ -2,6 +2,14 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["automount"],
+      "properties": {
+        "automount": { "type": "boolean" }
+      }
+    },
     "config": {
       "description": "Motte settings, or raw TOML for advanced use. Supply secrets via env or envFrom.",
       "type": ["object", "string", "null"],

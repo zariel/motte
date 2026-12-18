@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ type config struct {
 	SonarrAPIKey string       `toml:"sonarr_api_key"`
 	WebhookURL   string       `toml:"webhook_url"`
 	WebhookToken string       `toml:"webhook_token"`
+	LogLevel     string       `toml:"log_level"`
 	Listen       string       `toml:"listen"`
 	Interval     string       `toml:"interval"`
 	Grace        string       `toml:"grace"`
@@ -46,6 +48,7 @@ type ruleConfig struct {
 type service struct {
 	miru, radarr, sonarr, webhook api
 	listen, stateFile             string
+	logLevel                      slog.Level
 	interval, grace               time.Duration
 	dryRun                        bool
 	rules                         map[string][]rule
@@ -132,7 +135,7 @@ func parseGrace(value string) (time.Duration, error) {
 }
 
 func load() (*service, error) {
-	c := config{Listen: ":8080", Interval: "6h", Grace: "720h", StateFile: "/var/lib/motte/state.json", DryRun: true, RulesDir: "/etc/motte/rules.d"}
+	c := config{LogLevel: "info", Listen: ":8080", Interval: "6h", Grace: "720h", StateFile: "/var/lib/motte/state.json", DryRun: true, RulesDir: "/etc/motte/rules.d"}
 	path, explicit := os.LookupEnv("MOTTE_CONFIG")
 	if !explicit {
 		path = "/etc/motte/motte.toml"
@@ -145,7 +148,7 @@ func load() (*service, error) {
 	for name, dst := range map[string]*string{
 		"MIRU_URL": &c.MiruURL, "MIRU_API_KEY": &c.MiruAPIKey, "RADARR_URL": &c.RadarrURL, "RADARR_API_KEY": &c.RadarrAPIKey,
 		"SONARR_URL": &c.SonarrURL, "SONARR_API_KEY": &c.SonarrAPIKey, "WEBHOOK_URL": &c.WebhookURL, "WEBHOOK_TOKEN": &c.WebhookToken,
-		"LISTEN": &c.Listen, "INTERVAL": &c.Interval, "GRACE": &c.Grace, "STATE_FILE": &c.StateFile, "RULES_DIR": &c.RulesDir,
+		"LOG_LEVEL": &c.LogLevel, "LISTEN": &c.Listen, "INTERVAL": &c.Interval, "GRACE": &c.Grace, "STATE_FILE": &c.StateFile, "RULES_DIR": &c.RulesDir,
 	} {
 		if value, ok := os.LookupEnv("MOTTE_" + name); ok {
 			*dst = value
@@ -163,6 +166,11 @@ func load() (*service, error) {
 	}
 	s := &service{listen: c.Listen, stateFile: c.StateFile, dryRun: c.DryRun,
 		miru: api{c.MiruURL, c.MiruAPIKey}, radarr: api{c.RadarrURL, c.RadarrAPIKey}, sonarr: api{c.SonarrURL, c.SonarrAPIKey}, webhook: api{c.WebhookURL, c.WebhookToken}}
+	levels := map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
+	var ok bool
+	if s.logLevel, ok = levels[c.LogLevel]; !ok {
+		return nil, fmt.Errorf("invalid log_level %q, expected debug, info, warn or error", c.LogLevel)
+	}
 	s.interval, err = time.ParseDuration(c.Interval)
 	if err != nil || s.interval <= 0 {
 		return nil, errors.New("interval must be a positive duration")

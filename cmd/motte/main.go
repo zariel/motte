@@ -27,12 +27,14 @@ func main() {
 	once := flag.Bool("once", false, "run one scan and exit")
 	check := flag.Bool("check", false, "validate configuration and rules without contacting services")
 	flag.Parse()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	var level slog.LevelVar
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: &level})))
 	s, err := load()
 	if err != nil {
 		slog.Error("configuration failed", "error", err)
 		os.Exit(1)
 	}
+	level.Set(s.logLevel)
 	if *check {
 		return
 	}

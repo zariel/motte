@@ -85,7 +85,8 @@ scope = "movie"
 action = "delete"
 when = "true"
 `, mux)
-			matches, err := s.evaluate(t.Context(), item{kind: "movie", providerID: 603}, nil, time.Now(), make(streamParents))
+			scope := scanScope{service: s, outcomes: make(map[string]int)}
+			matches, err := scope.evaluate(t.Context(), item{kind: "movie", providerID: 603}, time.Now())
 			if err != nil || len(matches) != 1 || matches[0].name != "independent" {
 				t.Fatalf("matches %v error %v", matches, err)
 			}

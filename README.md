@@ -101,6 +101,7 @@ The default file is `/etc/motte/motte.toml`. It can be absent. `MOTTE_CONFIG` se
 | `radarr_url`, `radarr_api_key` | Required for movies. |
 | `sonarr_url`, `sonarr_api_key` | Required for shows and episodes. |
 | `webhook_url`, `webhook_token` | Full destination URL required for webhook rules. Token optional. |
+| `log_level` | Defaults to `"info"`. Set `MOTTE_LOG_LEVEL` or the TOML field to `debug`, `info`, `warn` or `error`. |
 | `dry_run`, `interval`, `grace` | `true`, `"6h"`, `"720h"`. A grace of `"0s"` permits action on first match. |
 | `rules_dir` | `/etc/motte/rules.d`. Load visible `*.toml` files. |
 | `rules` | Optional inline `[[rules]]` entries in the main TOML configuration replace the directory rules. `MOTTE_RULES` takes a JSON array of rule objects and overrides both sources. |
@@ -119,6 +120,6 @@ Use [the Helm chart](charts/motte) with [example values](examples/values.yaml). 
 helm upgrade --install motte oci://ghcr.io/zariel/charts/motte -f examples/values.yaml
 ```
 
-`/livez` and `/readyz` report that the configured worker is running. To detect failed or delayed scans, monitor `motte_scans_total`, `motte_last_success_timestamp_seconds` and `motte_decisions_total` at `/metrics`. Alert on increases in `motte_decisions_total{outcome="conflict"}` to find incompatible deletion rules. Conflicts clear the affected item’s timers and log both rules without failing the scan. Enable `monitoring.serviceMonitor.enabled` for Prometheus Operator. Logs are JSON on stderr.
+`/livez` and `/readyz` report that the configured worker is running. To detect failed or delayed scans, monitor `motte_scans_total`, `motte_last_success_timestamp_seconds` and `motte_decisions_total` at `/metrics`. Alert on increases in `motte_decisions_total{outcome="conflict"}` to find incompatible deletion rules. Conflicts clear the affected item’s timers and log both rules without failing the scan. Enable `monitoring.serviceMonitor.enabled` for Prometheus Operator. Logs are JSON on stderr. Each scope logs its inventory size and decision counts at info level. Counts include per-rule outcomes, so they can exceed the item count. Set `MOTTE_LOG_LEVEL=debug` to see which titles were skipped as `unresolved` or `active` and which rules lacked a request identity (`no_request_identity`).
 
 GitHub Actions tests Go, builds the image and lints the chart. Release Please opens a pull request on pushes to main using the GitHub App configured in the main-only `release-please` environment. Merging the release PR publishes the GitHub release. Its CI run pushes `ghcr.io/zariel/motte:vX.Y.Z` followed by the OCI chart at version `X.Y.Z`.

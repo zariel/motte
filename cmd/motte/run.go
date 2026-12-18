@@ -17,19 +17,40 @@ func (s *service) manager(kind string) api {
 	return s.sonarr
 }
 
-func (s *service) evaluate(ctx context.Context, i item, viewers map[string]string, now time.Time, parents streamParents) ([]rule, error) {
+type scanScope struct {
+	*service
+	viewers  map[string]string
+	parents  streamParents
+	outcomes map[string]int
+}
+
+func (i item) logger() *slog.Logger {
+	return slog.With("scope", i.kind, "title", i.title, "guid", i.guid(), "id", i.id, "file_id", i.fileID)
+}
+
+func (s *scanScope) record(i item, outcome string) {
+	s.outcomes[outcome]++
+	decisions.WithLabelValues(i.kind, outcome).Inc()
+}
+
+func (s *scanScope) skip(i item, reason string, attrs ...any) {
+	s.record(i, reason)
+	i.logger().With("reason", reason).Debug("skipped", attrs...)
+}
+
+func (s *scanScope) evaluate(ctx context.Context, i item, now time.Time) ([]rule, error) {
 	targets, err := s.miru.resolve(ctx, i)
 	if err != nil {
 		return nil, err
 	}
 	if len(targets) == 0 {
-		decisions.WithLabelValues(i.kind, "unresolved").Inc()
+		s.skip(i, "unresolved")
 		return nil, nil
 	}
 
 	var plays []play
 	for _, t := range targets {
-		history, err := s.miru.history(ctx, t, viewers)
+		history, err := s.miru.history(ctx, t, s.viewers)
 		if err != nil {
 			return nil, err
 		}
@@ -41,7 +62,7 @@ func (s *service) evaluate(ctx context.Context, i item, viewers map[string]strin
 	for _, r := range s.rules[i.kind] {
 		if r.requests {
 			if _, ok := facts["requesters"]; !ok {
-				ids, latest, err := s.miru.requests(ctx, targets, viewers)
+				ids, latest, err := s.miru.requests(ctx, targets, s.viewers)
 				if err != nil {
 					return nil, err
 				}
@@ -49,7 +70,7 @@ func (s *service) evaluate(ctx context.Context, i item, viewers map[string]strin
 				facts["request_age"] = now.Sub(latest)
 			}
 			if len(facts["requesters"].([]string)) == 0 {
-				decisions.WithLabelValues(i.kind, "no_request_identity").Inc()
+				s.skip(i, "no_request_identity", "rule", r.name)
 				continue
 			}
 		}
@@ -62,8 +83,8 @@ func (s *service) evaluate(ctx context.Context, i item, viewers map[string]strin
 		}
 		if r.action != "webhook" {
 			if deletion.action != "" && deletion.action != r.action {
-				decisions.WithLabelValues(i.kind, "conflict").Inc()
-				slog.Warn("conflicting delete actions", "scope", i.kind, "title", i.title, "guid", i.guid(), "id", i.id, "file_id", i.fileID, "rule", deletion.name, "other_rule", r.name)
+				s.record(i, "conflict")
+				i.logger().Warn("conflicting delete actions", "reason", "conflict", "rule", deletion.name, "other_rule", r.name)
 				return nil, nil
 			}
 			deletion = r
@@ -71,24 +92,24 @@ func (s *service) evaluate(ctx context.Context, i item, viewers map[string]strin
 		matches = append(matches, r)
 	}
 	if len(matches) > 0 {
-		active, err := s.miru.active(ctx, targets, parents)
+		active, err := s.miru.active(ctx, targets, s.parents)
 		if err != nil {
 			return nil, err
 		}
 		if active {
-			decisions.WithLabelValues(i.kind, "active").Inc()
+			s.skip(i, "active")
 			return nil, nil
 		}
 	}
 	return matches, nil
 }
 
-func (s *service) apply(ctx context.Context, i item, matches []rule, previous, next state, now time.Time) error {
+func (s *scanScope) apply(ctx context.Context, i item, matches []rule, previous, next state, now time.Time) error {
 	var deletion string
 	for _, r := range matches {
-		log := slog.With("rule", r.name, "scope", i.kind, "action", r.action, "title", i.title, "guid", i.guid(), "id", i.id, "file_id", i.fileID)
+		log := i.logger().With("rule", r.name, "action", r.action)
 		if s.dryRun {
-			decisions.WithLabelValues(i.kind, "dry_run").Inc()
+			s.record(i, "dry_run")
 			log.Info("would match in live mode")
 			continue
 		}
@@ -100,7 +121,7 @@ func (s *service) apply(ctx context.Context, i item, matches []rule, previous, n
 		next.Matches[key] = entry
 		if now.Sub(entry.Since) < r.grace {
 			log.Info("waiting for grace period", "eligible_at", entry.Since.Add(r.grace))
-			decisions.WithLabelValues(i.kind, "pending").Inc()
+			s.record(i, "pending")
 			continue
 		}
 		if r.action != "webhook" {
@@ -118,7 +139,7 @@ func (s *service) apply(ctx context.Context, i item, matches []rule, previous, n
 		}
 		entry.Delivered = true
 		next.Matches[key] = entry
-		decisions.WithLabelValues(i.kind, "webhook").Inc()
+		s.record(i, "webhook")
 		log.Info("delivered webhook")
 	}
 	// All matching rules are evaluated before performing at most one deletion.
@@ -126,8 +147,8 @@ func (s *service) apply(ctx context.Context, i item, matches []rule, previous, n
 		if err := s.manager(i.kind).remove(ctx, i, deletion); err != nil {
 			return err
 		}
-		decisions.WithLabelValues(i.kind, deletion).Inc()
-		slog.Info("deleted", "action", deletion, "kind", i.kind, "id", i.id, "file_id", i.fileID, "guid", i.guid())
+		s.record(i, deletion)
+		i.logger().Info("deleted", "action", deletion)
 	}
 	return nil
 }
@@ -162,35 +183,39 @@ func (s *service) scan(ctx context.Context, clock func() time.Time) error {
 		return err
 	}
 
-	parents := make(streamParents)
 	failures := 0
 	for _, kind := range kinds {
 		items := inventories[kind]
+		scope := scanScope{service: s, viewers: viewers, parents: make(streamParents), outcomes: map[string]int{
+			"unresolved": 0, "no_request_identity": 0, "active": 0, "conflict": 0, "error": 0,
+			"dry_run": 0, "pending": 0, "webhook": 0, "delete": 0, "delete-file": 0,
+		}}
 		for _, i := range items {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 			now := clock().UTC()
-			matches, err := s.evaluate(ctx, i, viewers, now, parents)
+			matches, err := scope.evaluate(ctx, i, now)
 			if err == nil {
-				err = s.apply(ctx, i, matches, previous, next, now)
+				err = scope.apply(ctx, i, matches, previous, next, now)
 			}
 			if err != nil {
 				// Keep unvisited timers without overwriting receipts saved by a partial apply.
 				for _, r := range s.rules[kind] {
 					key := s.matchKey(i, r)
+					if _, updated := next.Matches[key]; updated {
+						continue
+					}
 					if entry, ok := previous.Matches[key]; ok {
-						if _, updated := next.Matches[key]; !updated {
-							next.Matches[key] = entry
-						}
+						next.Matches[key] = entry
 					}
 				}
 				failures++
-				decisions.WithLabelValues(i.kind, "error").Inc()
-				slog.Error("item failed", "kind", i.kind, "id", i.id, "error", err)
+				scope.record(i, "error")
+				i.logger().Error("item failed", "error", err)
 			}
 		}
-		slog.Info("inventory scanned", "kind", kind, "items", len(items))
+		slog.Info("inventory scanned", "scope", kind, "items", len(items), "outcomes", scope.outcomes)
 	}
 	if !s.dryRun {
 		if err := next.save(s.stateFile); err != nil {

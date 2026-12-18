@@ -155,7 +155,8 @@ when = "true"
 		next := state{1, map[string]eligibility{}}
 		i := item{kind: "movie", providerID: 1}
 		now := time.Date(2025, 1, 1, hour, 0, 0, 0, time.UTC)
-		if err := s.apply(t.Context(), i, s.rules["movie"], previous, next, now); err != nil {
+		scope := scanScope{service: s, outcomes: make(map[string]int)}
+		if err := scope.apply(t.Context(), i, s.rules["movie"], previous, next, now); err != nil {
 			t.Fatal(err)
 		}
 		previous = next
@@ -208,7 +209,7 @@ func TestWebhookReceiptAndUncertainResponse(t *testing.T) {
 		}
 	}))
 	defer receiver.Close()
-	s := service{webhook: api{receiver.URL, "token"}}
+	s := scanScope{service: &service{webhook: api{receiver.URL, "token"}}, outcomes: make(map[string]int)}
 	i := item{kind: "episode", id: 2, providerID: 12}
 	matches := []rule{{name: "test-hook", action: "webhook"}}
 	path := filepath.Join(t.TempDir(), "state.json")

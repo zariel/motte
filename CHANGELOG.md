@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0](https://github.com/zariel/motte/compare/v0.3.0...v0.4.0) (2026-12-18)
+
+
+### Features
+
+* **chart:** mount settings and rules from existing ConfigMaps ([7beb41e](https://github.com/zariel/motte/commit/7beb41eb5dc4cdd7f41fcabd464df30da7bbbc75))
+* **chart:** render typed YAML settings and cleanup rules as TOML ([f9055b5](https://github.com/zariel/motte/commit/f9055b55b776b0276ec02f29d4fa860597a182ca))
+* **chart:** support Deployment and pod annotations ([6b0c62a](https://github.com/zariel/motte/commit/6b0c62a0124e96a07491adf71f207ab1b1c68589))
+
+
+### Bug Fixes
+
+* **chart:** disable service account token mounting by default ([6b59417](https://github.com/zariel/motte/commit/6b59417b6d02d02d5e4dddab2931f3339db91604))
+
 ## [0.3.0](https://github.com/zariel/motte/compare/v0.2.0...v0.3.0) (2026-12-18)
 
 

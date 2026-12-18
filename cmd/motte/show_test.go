@@ -82,3 +82,47 @@ func TestShowProviderAgreement(t *testing.T) {
 		})
 	}
 }
+
+func TestShowHistoryIncludesFormerEpisode(t *testing.T) {
+	// Skipping a non-live key loses a play. Expanding that key as a show
+	// prevents evaluation altogether.
+	for _, live := range []bool{true, false} {
+		t.Run(fmt.Sprintf("live=%t", live), func(t *testing.T) {
+			var posts, children, histories atomic.Int32
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /api/v1/media/resolve", func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprintf(w, `{"guid":%q,"matches":[{"mediaType":"show","available":true,"targets":[{"serverId":"s","ratingKey":"show","available":%t},{"serverId":"s","ratingKey":"old","available":false}]}]}`, r.URL.Query().Get("guid"), live)
+			})
+			mux.HandleFunc("GET /api/v1/media/{key}/children", func(w http.ResponseWriter, r *http.Request) {
+				children.Add(1)
+				if r.PathValue("key") != "show" {
+					t.Errorf("expanded %v", r.URL)
+				}
+				fmt.Fprint(w, `{"serverId":"s","parentRatingKey":"show","allLeaves":true,"children":[{"ratingKey":"current","mediaType":"episode"}]}`)
+			})
+			mux.HandleFunc("GET /api/v1/history", func(w http.ResponseWriter, r *http.Request) {
+				histories.Add(1)
+				switch r.URL.Query().Get("ratingKey") {
+				case "old":
+					fmt.Fprint(w, `{"items":[{"id":"play","serverId":"s","ratingKey":"old","userId":"viewer","stoppedAtMs":1704240000000,"isWatched":true}],"totalCount":1}`)
+				case "current":
+					fmt.Fprint(w, `{"items":[],"totalCount":0}`)
+				default:
+					t.Errorf("unexpected history %v", r.URL)
+				}
+			})
+			mux.HandleFunc("POST /", func(w http.ResponseWriter, r *http.Request) { posts.Add(1) })
+			s := showScan(t, `plays == 1 && viewers == ["viewer"] && idle == duration("24h")`, mux)
+			if err := s.scan(t.Context(), func() time.Time { return time.Date(2024, 1, 4, 0, 0, 0, 0, time.UTC) }); err != nil {
+				t.Fatal(err)
+			}
+			var want int32
+			if live {
+				want = 1
+			}
+			if posts.Load() != want || children.Load() != want || histories.Load() != 2*want {
+				t.Fatalf("posts %d children %d histories %d", posts.Load(), children.Load(), histories.Load())
+			}
+		})
+	}
+}

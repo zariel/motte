@@ -55,12 +55,9 @@ func (a api) history(ctx context.Context, t target, viewers map[string]string) (
 		return nil, fmt.Errorf("history requires server and rating key")
 	}
 	keys := []string{t.RatingKey}
-	if t.Kind == "show" {
+	if t.Kind == "show" && t.Available {
 		// The show history filter can silently truncate the expanded keys
 		// (hononeko/miru#496). Check the separate children limit before batching.
-		if !t.Available {
-			return nil, fmt.Errorf("cannot expand unavailable show")
-		}
 		var children struct {
 			ServerID  string `json:"serverId"`
 			Parent    string `json:"parentRatingKey"`

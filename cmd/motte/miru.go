@@ -87,7 +87,7 @@ func (a api) resolve(ctx context.Context, i item) ([]target, error) {
 		availability = seen
 		targets = m.Targets
 	}
-	// Include archived copies so removing a server does not erase past plays.
+	// Non-live keys can identify episodes retained only in playback history.
 	return targets, nil
 }
 

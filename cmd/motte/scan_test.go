@@ -194,3 +194,34 @@ grace="720h"
 		}
 	}
 }
+
+func TestConflictClearsGraceWithoutDeleting(t *testing.T) {
+	var deletes atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("DELETE /", func(w http.ResponseWriter, r *http.Request) { deletes.Add(1) })
+	s := movieScan(t, `
+[[rules]]
+name="remove"
+scope="movie"
+action="delete"
+when="true"
+grace="1h"
+[[rules]]
+name="keep-entry"
+scope="movie"
+action="delete-file"
+when='age >= duration("24h")'
+grace="1h"
+`, mux)
+	// The second match starts just as the first rule becomes eligible.
+	for n, want := range []int{1, 0, 0} {
+		now := time.Date(2024, 1, 1, 23+n, 0, 0, 0, time.UTC)
+		if err := s.scan(t.Context(), func() time.Time { return now }); err != nil {
+			t.Fatal(err)
+		}
+		st, err := readState(s.stateFile)
+		if err != nil || len(st.Matches) != want || deletes.Load() != 0 {
+			t.Fatalf("scan %d state %+v, error %v, deletes %d", n, st, err, deletes.Load())
+		}
+	}
+}

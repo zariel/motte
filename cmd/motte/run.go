@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -38,7 +37,7 @@ func (s *service) evaluate(ctx context.Context, i item, viewers map[string]strin
 	}
 	facts := i.facts(now, plays)
 	var matches []rule
-	var deletion string
+	var deletion rule
 	for _, r := range s.rules[i.kind] {
 		if r.requests {
 			if _, ok := facts["requesters"]; !ok {
@@ -62,10 +61,12 @@ func (s *service) evaluate(ctx context.Context, i item, viewers map[string]strin
 			continue
 		}
 		if r.action != "webhook" {
-			if deletion != "" && deletion != r.action {
-				return nil, errors.New("conflicting delete actions")
+			if deletion.action != "" && deletion.action != r.action {
+				decisions.WithLabelValues(i.kind, "conflict").Inc()
+				slog.Warn("conflicting delete actions", "scope", i.kind, "title", i.title, "guid", i.guid(), "id", i.id, "file_id", i.fileID, "rule", deletion.name, "other_rule", r.name)
+				return nil, nil
 			}
-			deletion = r.action
+			deletion = r
 		}
 		matches = append(matches, r)
 	}

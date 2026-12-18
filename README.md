@@ -46,6 +46,7 @@ File-only actions leave monitoring to Radarr or Sonarr, which may download repla
 | `title`, `guid` | Display title and canonical provider identifier. Movies use TMDB. Shows and episodes use their own TVDB IDs. |
 | `size_bytes`, `monitored` | File size in bytes and the manager's monitoring flag. A show uses the sum of its tracked files. |
 | `age` | Duration since the file was added, using the newest file for a show. |
+| `ended` | Show rules only. Sonarr’s ended flag. A missing flag skips rules that need it. |
 | `plays`, `idle` | Count of playback history records, including partial plays, and time since the latest stop. With zero plays, idle equals age. |
 | `viewers`, `watched_by` | Distinct Miru viewer IDs with any play and with at least one play marked watched, respectively. For shows, one watched episode qualifies. |
 | `requesters`, `request_age` | Distinct requester IDs and time since the latest request reported by Miru. Rules referencing either require matched requesters on every available target. All reported request statuses count. |

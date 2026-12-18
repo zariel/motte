@@ -18,6 +18,7 @@ type rule struct {
 	hash         [32]byte
 	program      cel.Program
 	requests     bool
+	ended        bool
 }
 
 func compile(configs []ruleConfig, defaultGrace time.Duration) (map[string][]rule, error) {
@@ -31,6 +32,11 @@ func compile(configs []ruleConfig, defaultGrace time.Duration) (map[string][]rul
 		cel.Variable("plays", cel.IntType), cel.Variable("idle", cel.DurationType),
 		cel.Variable("viewers", stringsType), cel.Variable("watched_by", stringsType),
 		cel.Variable("requesters", stringsType), cel.Variable("request_age", cel.DurationType))
+	if err != nil {
+		return nil, err
+	}
+
+	showEnv, err := env.Extend(cel.Variable("ended", cel.BoolType))
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +70,11 @@ func compile(configs []ruleConfig, defaultGrace time.Duration) (map[string][]rul
 			}
 		}
 
-		ast, issues := env.Compile(cfg.When)
+		ruleEnv := env
+		if kind == "show" {
+			ruleEnv = showEnv
+		}
+		ast, issues := ruleEnv.Compile(cfg.When)
 		if issues.Err() != nil {
 			return nil, fmt.Errorf("%s: %q: when: %w", cfg.source, name, issues.Err())
 		}
@@ -74,7 +84,7 @@ func compile(configs []ruleConfig, defaultGrace time.Duration) (map[string][]rul
 		if cfg.Enabled != nil && !*cfg.Enabled {
 			continue
 		}
-		prg, err := env.Program(ast, cel.CostLimit(100000))
+		prg, err := ruleEnv.Program(ast, cel.CostLimit(100000))
 		if err != nil {
 			return nil, err
 		}
@@ -82,6 +92,9 @@ func compile(configs []ruleConfig, defaultGrace time.Duration) (map[string][]rul
 		// An action change must not inherit another action's grace timer or receipt.
 		r := rule{name: name, action: action, grace: grace, hash: sha256.Sum256([]byte(action + "\x00" + cfg.When)), program: prg}
 		for _, ref := range ast.NativeRep().ReferenceMap() {
+			if ref.Name == "ended" {
+				r.ended = true
+			}
 			if ref.Name == "requesters" || ref.Name == "request_age" {
 				r.requests = true
 			}
@@ -106,6 +119,10 @@ func (i item) facts(now time.Time, plays []play) map[string]any {
 	if last.IsZero() {
 		last = i.added
 	}
-	return map[string]any{"title": i.title, "guid": i.guid(), "age": now.Sub(i.added), "size_bytes": i.size, "monitored": i.monitored,
+	facts := map[string]any{"title": i.title, "guid": i.guid(), "age": now.Sub(i.added), "size_bytes": i.size, "monitored": i.monitored,
 		"plays": int64(len(plays)), "idle": now.Sub(last), "viewers": slices.Sorted(maps.Keys(viewers)), "watched_by": slices.Sorted(maps.Keys(watched))}
+	if i.ended != nil {
+		facts["ended"] = *i.ended
+	}
+	return facts
 }

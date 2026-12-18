@@ -18,6 +18,7 @@ type item struct {
 	added                  time.Time
 	size                   int64
 	monitored              bool
+	ended                  *bool
 	files                  []arrFile
 }
 
@@ -67,6 +68,7 @@ type arrSeries struct {
 	Title     string `json:"title"`
 	Path      string `json:"path"`
 	Monitored bool   `json:"monitored"`
+	Ended     *bool  `json:"ended"`
 }
 
 func (a api) series(ctx context.Context) ([]arrSeries, error) {
@@ -77,7 +79,7 @@ func (a api) series(ctx context.Context) ([]arrSeries, error) {
 
 func (a api) showCandidate(ctx context.Context, show arrSeries) (item, error) {
 	i := item{kind: "show", title: show.Title, path: show.Path, id: show.ID, providerID: show.TVDBID,
-		showTMDBID: show.TMDBID, showIMDBID: show.IMDBID, monitored: show.Monitored}
+		showTMDBID: show.TMDBID, showIMDBID: show.IMDBID, monitored: show.Monitored, ended: show.Ended}
 	if err := a.get(ctx, fmt.Sprintf("/api/v3/episodefile?seriesId=%d", show.ID), &i.files); err != nil {
 		return item{}, err
 	}
@@ -223,6 +225,9 @@ func (a api) remove(ctx context.Context, i item, action string) error {
 		current, err = a.showCandidate(ctx, show)
 		if err != nil {
 			return err
+		}
+		if (i.ended == nil) != (current.ended == nil) || (i.ended != nil && *i.ended != *current.ended) {
+			return fmt.Errorf("show %d status changed since inventory", i.id)
 		}
 		if len(i.files) == 0 || !slices.EqualFunc(i.files, current.files, func(a, b arrFile) bool {
 			return a.ID == b.ID && a.Path == b.Path && a.Size == b.Size && a.DateAdded.Equal(b.DateAdded)

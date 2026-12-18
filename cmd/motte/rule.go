@@ -30,7 +30,7 @@ func compile(configs []ruleConfig, defaultGrace time.Duration) (map[string][]rul
 	env, err := cel.NewEnv(
 		cel.Variable("title", cel.StringType), cel.Variable("guid", cel.StringType),
 		cel.Variable("age", cel.DurationType), cel.Variable("size_bytes", cel.IntType), cel.Variable("monitored", cel.BoolType),
-		cel.Variable("plays", cel.IntType), cel.Variable("idle", cel.DurationType),
+		cel.Variable("plays", cel.IntType), cel.Variable("idle", cel.DurationType), cel.Variable("watched_idle", cel.DurationType),
 		cel.Variable("viewers", stringsType), cel.Variable("watched_by", stringsType),
 		cel.Variable("requesters", stringsType), cel.Variable("request_age", cel.DurationType),
 		cel.Variable("available_age", cel.DurationType), cel.Variable("has_availability", cel.BoolType))
@@ -111,11 +111,14 @@ func compile(configs []ruleConfig, defaultGrace time.Duration) (map[string][]rul
 
 func (i item) facts(now time.Time, plays []play) map[string]any {
 	viewers, watched := map[string]bool{}, map[string]bool{}
-	last := time.Time{}
+	var last, lastWatched time.Time
 	for _, p := range plays {
 		viewers[p.viewer] = true
 		if p.watched {
 			watched[p.viewer] = true
+			if p.stopped.After(lastWatched) {
+				lastWatched = p.stopped
+			}
 		}
 		if p.stopped.After(last) {
 			last = p.stopped
@@ -124,8 +127,12 @@ func (i item) facts(now time.Time, plays []play) map[string]any {
 	if last.IsZero() {
 		last = i.added
 	}
+	var watchedIdle time.Duration
+	if !lastWatched.IsZero() {
+		watchedIdle = now.Sub(lastWatched)
+	}
 	facts := map[string]any{"title": i.title, "guid": i.guid(), "age": now.Sub(i.added), "size_bytes": i.size, "monitored": i.monitored,
-		"plays": int64(len(plays)), "idle": now.Sub(last), "viewers": slices.Sorted(maps.Keys(viewers)), "watched_by": slices.Sorted(maps.Keys(watched))}
+		"plays": int64(len(plays)), "idle": now.Sub(last), "watched_idle": watchedIdle, "viewers": slices.Sorted(maps.Keys(viewers)), "watched_by": slices.Sorted(maps.Keys(watched))}
 	if i.ended != nil {
 		facts["ended"] = *i.ended
 	}

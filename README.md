@@ -70,7 +70,7 @@ For shows, Motte enumerates current episodes and queries their exact keys in bat
 
 In live mode, each matching rule starts its own grace timer. A completed scan that no longer matches clears that timer. Changing the rule's name, action or expression starts a fresh timer, as does replacing the media file. Moving a rule between files preserves its timer. The interval between scans counts toward grace, including downtime. Motte rechecks file identity and ownership just before deletion. The manager APIs cannot make the check and delete atomic. Keep only one worker active against a library.
 
-GETs have a 30-second timeout and up to two retries with jitter for transient failures. Writes are never retried within a scan. An interrupted scan can lose checkpoints. The next scan reads inventory afresh. Webhook receivers should deduplicate on the stable event ID because delivery may have succeeded before a checkpoint was saved.
+GETs have a 30-second timeout and up to two retries with jitter for transient failures. Writes are never retried within a scan. If any inventory fails, the scan stops before taking action or changing local state. An interruption during cleanup can still lose checkpoints. The next scan reads inventory afresh. Webhook receivers should deduplicate on the stable event ID because delivery may have succeeded before a checkpoint was saved.
 
 ### Webhook body
 

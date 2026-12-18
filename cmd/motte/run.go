@@ -132,6 +132,17 @@ func (s *service) apply(ctx context.Context, i item, matches []rule, previous, n
 }
 
 func (s *service) scan(ctx context.Context, clock func() time.Time) error {
+	inventory := map[string]func(context.Context) ([]item, error){"movie": s.radarr.movies, "episode": s.sonarr.episodes, "show": s.sonarr.shows}
+	kinds := slices.Sorted(maps.Keys(s.rules))
+	inventories := make(map[string][]item)
+	for _, kind := range kinds {
+		items, err := inventory[kind](ctx)
+		if err != nil {
+			return fmt.Errorf("%s inventory: %w", kind, err)
+		}
+		inventories[kind] = items
+	}
+
 	previous := state{}
 	next := state{1, map[string]eligibility{}}
 	if !s.dryRun {
@@ -150,13 +161,9 @@ func (s *service) scan(ctx context.Context, clock func() time.Time) error {
 		return err
 	}
 
-	inventory := map[string]func(context.Context) ([]item, error){"movie": s.radarr.movies, "episode": s.sonarr.episodes, "show": s.sonarr.shows}
 	failures := 0
-	for _, kind := range slices.Sorted(maps.Keys(s.rules)) {
-		items, err := inventory[kind](ctx)
-		if err != nil {
-			return fmt.Errorf("%s inventory: %w", kind, err)
-		}
+	for _, kind := range kinds {
+		items := inventories[kind]
 		for _, i := range items {
 			if err := ctx.Err(); err != nil {
 				return err

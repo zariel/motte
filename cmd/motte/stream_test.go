@@ -22,8 +22,6 @@ func TestShowGraceIgnoresUnrelatedEpisodeStream(t *testing.T) {
 			fmt.Fprint(w, `[{"id":1,"tvdbId":101},{"id":2,"tvdbId":102}]`)
 		case "GET /api/v3/episodefile":
 			fmt.Fprint(w, `[{"id":1,"dateAdded":"2024-01-01T00:00:00Z","size":100}]`)
-		case "GET /api/v1/servers":
-			fmt.Fprint(w, `{"servers":[{"id":"p"}]}`)
 		case "GET /api/v1/users":
 			fmt.Fprint(w, `{"users":[]}`)
 		case "GET /api/v1/media/resolve":

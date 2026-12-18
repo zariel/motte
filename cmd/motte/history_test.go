@@ -37,7 +37,7 @@ func TestHistoryPagesAndViewers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plays, err := a.history(context.Background(), target{ServerID: "server", RatingKey: "item"}, viewers)
+	plays, err := a.history(context.Background(), []target{{ServerID: "server", RatingKey: "item"}}, viewers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestHistoryRejectsIncompleteOrWrongScope(t *testing.T) {
 		t.Run(body, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, body) }))
 			defer server.Close()
-			_, err := (api{url: server.URL, key: "key"}).history(context.Background(), target{ServerID: "server", RatingKey: "item"}, nil)
+			_, err := (api{url: server.URL, key: "key"}).history(context.Background(), []target{{ServerID: "server", RatingKey: "item"}}, nil)
 			if err == nil {
 				t.Fatal("accepted incomplete or out-of-scope history")
 			}
@@ -93,7 +93,7 @@ func TestShowHistoryExpandsAndBatches(t *testing.T) {
 		fmt.Fprint(w, `]}`)
 	}))
 	defer server.Close()
-	plays, err := (api{url: server.URL, key: "key"}).history(t.Context(), target{ServerID: "server", RatingKey: "show", Kind: "show", Available: true}, nil)
+	plays, err := (api{url: server.URL, key: "key"}).history(t.Context(), []target{{ServerID: "server", RatingKey: "show", Kind: "show", Available: true}}, nil)
 	if err != nil || len(plays) != 51 {
 		t.Fatalf("got %d plays, error %v", len(plays), err)
 	}
@@ -120,7 +120,7 @@ func TestShowHistoryRejectsCappedChildren(t *testing.T) {
 		fmt.Fprint(w, `]}`)
 	}))
 	defer server.Close()
-	_, err := (api{url: server.URL, key: "key"}).history(context.Background(), target{ServerID: "server", RatingKey: "show", Kind: "show", Available: true}, nil)
+	_, err := (api{url: server.URL, key: "key"}).history(context.Background(), []target{{ServerID: "server", RatingKey: "show", Kind: "show", Available: true}}, nil)
 	if err == nil {
 		t.Fatal("accepted capped children response")
 	}

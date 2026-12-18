@@ -174,6 +174,15 @@ func (s *service) scan(ctx context.Context, clock func() time.Time) error {
 				err = s.apply(ctx, i, matches, previous, next, now)
 			}
 			if err != nil {
+				// Keep unvisited timers without overwriting receipts saved by a partial apply.
+				for _, r := range s.rules[kind] {
+					key := s.matchKey(i, r)
+					if entry, ok := previous.Matches[key]; ok {
+						if _, updated := next.Matches[key]; !updated {
+							next.Matches[key] = entry
+						}
+					}
+				}
 				failures++
 				decisions.WithLabelValues(i.kind, "error").Inc()
 				slog.Error("item failed", "kind", i.kind, "id", i.id, "error", err)

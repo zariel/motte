@@ -1,6 +1,6 @@
 module github.com/zariel/motte
 
-go 1.27.0
+go 1.27.5
 
 require (
 	github.com/google/cel-go v0.28.1
